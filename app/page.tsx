@@ -241,6 +241,7 @@ const garmentFields: Record<string, MeasurementField[]> = {
 
 export default function Home() {
   const [activePage, setActivePage] = useState<string>("Dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [clientsLoaded, setClientsLoaded] = useState(false);
   const [orders, setOrders] = useState<BoutiqueOrder[]>([]);
@@ -516,69 +517,106 @@ async function deleteClient(id: number) {
 return (
   <AuthGate>
     <div className="min-h-screen bg-[#F7F2F8] text-[#30203D] sm:flex">
-<aside className="w-full bg-[#24152F] p-4 text-white sm:fixed sm:inset-y-0 sm:left-0 sm:z-20 sm:w-56 sm:overflow-y-auto sm:p-4">
-       
 
-<div className="krisha-logo-wrap mb-6 sm:mb-8">
-  <div className="krisha-logo-glow" />
-  <img
-    src="/krisha-logo.webp"
-    alt="KRISHA Designer Boutique by Pavani"
-    className="krisha-logo-image relative z-10 h-auto w-full max-w-[190px] rounded-xl object-contain"
+{/* MOBILE SIDEBAR OVERLAY */}
+{sidebarOpen && (
+  <button
+    type="button"
+    aria-label="Close sidebar"
+    onClick={() => setSidebarOpen(false)}
+    className="fixed inset-0 z-40 bg-black/50 sm:hidden"
   />
-</div>
+)}
 
-        <p className="mb-4 text-xs uppercase tracking-widest text-purple-200">
-          Main Menu
-        </p>
+{/* SIDEBAR */}
+<aside
+  className={`fixed inset-y-0 left-0 z-50 w-72 overflow-y-auto bg-[#24152F] p-4 text-white transition-transform duration-300 sm:z-20 sm:w-56 sm:translate-x-0 ${
+    sidebarOpen ? "translate-x-0" : "-translate-x-full sm:translate-x-0"
+  }`}
+>
+  <div className="mb-4 flex items-center justify-between sm:block">
+    <div className="krisha-logo-wrap mb-0 sm:mb-8">
+      <div className="krisha-logo-glow" />
+      <img
+        src="/krisha-logo.webp"
+        alt="KRISHA Designer Boutique by Pavani"
+        className="krisha-logo-image relative z-10 h-auto w-full max-w-[190px] rounded-xl object-contain"
+      />
+    </div>
 
-        <nav className="flex flex-col gap-2">
-          {menu.map(([icon, label]) => (
-            <button
-              key={label}
-              onClick={() => {
-                setActivePage(label);
-                setShowForm(false);
-              }}
-className={`flex min-w-0 items-center gap-2 rounded-xl px-3 py-3 text-left text-xs transition sm:text-sm md:gap-4 md:px-4 ${
-                activePage === label
-                  ? "bg-gradient-to-r from-[#704080] to-[#A64EAD] font-semibold text-white"
-                  : "text-purple-100 hover:bg-white/10"
-              }`}
-            >
-              <span className="text-lg">{icon}</span>
-              {label}
-            </button>
-          ))}
-        </nav>
+    <button
+      type="button"
+      onClick={() => setSidebarOpen(false)}
+      className="rounded-lg px-3 py-2 text-2xl text-white hover:bg-white/10 sm:hidden"
+    >
+      ×
+    </button>
+  </div>
 
-        <div className="mt-10 border-t border-white/15 pt-6">
-          <button className="block w-full rounded-xl px-4 py-3 text-left text-sm text-purple-100 hover:bg-white/10">
-            ⚙ Settings
-          </button>
-        </div>
-      </aside>
+  <p className="mb-4 text-xs uppercase tracking-widest text-purple-200">
+    Main Menu
+  </p>
+
+  <nav className="flex flex-col gap-2">
+    {menu.map(([icon, label]) => (
+      <button
+        key={label}
+        onClick={() => {
+          setActivePage(label);
+          setShowForm(false);
+          setSidebarOpen(false);
+        }}
+        className={`flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${
+          activePage === label
+            ? "bg-gradient-to-r from-[#704080] to-[#A64EAD] font-semibold text-white"
+            : "text-purple-100 hover:bg-white/10"
+        }`}
+      >
+        <span className="text-lg">{icon}</span>
+        {label}
+      </button>
+    ))}
+  </nav>
+
+  <div className="mt-10 border-t border-white/15 pt-6">
+    <button className="block w-full rounded-xl px-4 py-3 text-left text-sm text-purple-100 hover:bg-white/10">
+      ⚙ Settings
+    </button>
+  </div>
+</aside>
+
 
   <main className="w-full min-w-0 flex-1 p-3 sm:ml-56 sm:p-5 md:p-9">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-sm text-[#927E9D]">
-              {new Date().toLocaleDateString("en-IN", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </p>
+      <div className="flex min-w-0 items-start gap-3">
+  <button
+    type="button"
+    onClick={() => setSidebarOpen(true)}
+    className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E9DCEB] bg-white text-2xl text-[#49305A] shadow-sm sm:hidden"
+    aria-label="Open menu"
+  >
+    ☰
+  </button>
 
-            <h2 className="mt-1 text-2xl font-bold md:text-3xl">
-              {activePage === "Dashboard" ? "Dashboard Overview" : activePage}
-            </h2>
+  <div>
+    <p className="text-sm text-[#927E9D]">
+      {new Date().toLocaleDateString("en-IN", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })}
+    </p>
 
-            <p className="mt-1 text-sm text-[#927E9D]">
-              Welcome to Krisha Designer Boutique.
-            </p>
-          </div>
+    <h2 className="mt-1 text-xl font-bold sm:text-2xl md:text-3xl">
+      {activePage === "Dashboard" ? "Dashboard Overview" : activePage}
+    </h2>
+
+    <p className="mt-1 text-sm text-[#927E9D]">
+      Welcome to Krisha Designer Boutique.
+    </p>
+  </div>
+</div>
 
           <div className="flex items-center gap-3 rounded-xl border border-[#E9DCEB] bg-white px-4 py-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4C6D8] font-bold text-[#49305A]">
@@ -943,6 +981,7 @@ className={`flex min-w-0 items-center gap-2 rounded-xl px-3 py-3 text-left text-
     onNavigate={(page) => {
       setActivePage(page);
       setShowForm(false);
+      setSidebarOpen(false);
     }}
   />
 )}

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 
 type Client = {
   id: number;
@@ -52,6 +52,7 @@ export default function Invoice({ clients, orders }: Props) {
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [search, setSearch] = useState("");
+  const invoiceRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -68,13 +69,24 @@ export default function Invoice({ clients, orders }: Props) {
   const selectedOrder = orders.find(
     (order) => String(order.id) === selectedOrderId
   );
-
+useEffect(() => {
+  if (selectedOrderId && selectedOrder) {
+    invoiceRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+}, [selectedOrderId]);
   const selectedClient = selectedOrder
     ? clients.find((client) => client.id === selectedOrder.clientId)
     : undefined;
 
   const additionalPayments = selectedOrder
-    ? payments.filter((payment) => payment.orderId === selectedOrder.id)
+    ? payments.filter(
+        (payment) =>
+          payment.orderId === selectedOrder.id &&
+          payment.note?.trim().toLowerCase() !== "initial advance"
+      )
     : [];
 
   const additionalPaid = additionalPayments.reduce(
@@ -139,8 +151,11 @@ export default function Invoice({ clients, orders }: Props) {
             margin: 0;
             padding: 0;
             border: none !important;
+            border-radius: 0 !important;
             box-shadow: none !important;
             color: #30213b !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
 
           #boutique-invoice table {
@@ -148,8 +163,11 @@ export default function Invoice({ clients, orders }: Props) {
             min-width: 0 !important;
           }
 
-          #boutique-invoice tr {
+          #boutique-invoice tr,
+          #boutique-invoice section,
+          #boutique-invoice .payment-summary {
             break-inside: avoid;
+            page-break-inside: avoid;
           }
 
           .no-print {
@@ -245,260 +263,260 @@ export default function Invoice({ clients, orders }: Props) {
             </button>
           </div>
 
-          {/* INVOICE */}
+          {/* PREMIUM INVOICE */}
           <div
+            ref={invoiceRef}
             id="boutique-invoice"
-            className="mx-auto w-full max-w-4xl min-w-0 rounded-xl border border-[#eaddec] bg-white p-4 shadow-sm sm:p-6 md:p-8 lg:p-10"
+            className="mx-auto w-full max-w-4xl min-w-0 overflow-hidden rounded-2xl border border-[#eaddec] bg-white shadow-md"
           >
-            {/* HEADER */}
-            <div className="flex flex-col justify-between gap-5 border-b-2 border-[#704080] pb-5 sm:flex-row sm:gap-4 sm:pb-6">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-bold tracking-wide text-[#493765] sm:text-3xl">
-                  KRISHA
-                </h1>
-                <h2 className="text-base font-semibold text-[#704080] sm:text-lg">
-                  DESIGNER BOUTIQUE
-                </h2>
-                <p className="mt-1 text-sm text-gray-500">
-                  By Pavani
-                </p>
-                <p className="mt-3 text-sm text-gray-500">
-                  Boutique Tailoring & Designer Wear
-                </p>
-              </div>
+            {/* BRAND HEADER */}
+            <div className="border-b border-[#e8d9e9] bg-gradient-to-r from-[#fffafd] to-[#f8f0fa] px-5 py-6 sm:px-8 sm:py-8">
+              <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 items-center gap-4">
+                 <div className="flex h-24 w-24 shrink-0 items-center justify-center sm:h-28 sm:w-28">
+                    <img
+                      src="/krisha-logo.webp"
+                      alt="Krisha Boutique Logo"
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
 
-              <div className="sm:text-right">
-                <h2 className="text-2xl font-bold text-[#704080] sm:text-3xl">
-                  INVOICE
-                </h2>
-                <p className="mt-2 text-sm">
-                  <strong>Invoice No:</strong> INV-{selectedOrder.id}
-                </p>
-                <p className="mt-1 text-sm">
-                  <strong>Order ID:</strong> #{selectedOrder.id}
-                </p>
-                <p className="mt-1 text-sm">
-                  <strong>Order Date:</strong>{" "}
-                  {selectedOrder.orderDate || "-"}
-                </p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold tracking-wide text-[#704080] sm:text-base">
+                      By Pavani
+                    </p>
+                    <p className="mt-1 max-w-xs text-xs leading-5 text-gray-600 sm:text-sm">
+                      Boutique Tailoring & Designer Wear
+                    </p>
+                    <div className="mt-3 h-1 w-14 rounded-full bg-[#b68ac4]" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#493765] sm:text-base">
+  <span className="text-lg text-[#704080]">☎</span>
+  <span>Contact Number: +91 9666826222</span>
+</div>
               </div>
             </div>
 
-            {/* CLIENT AND ORDER DETAILS */}
-            <div className="grid grid-cols-1 gap-5 py-5 sm:grid-cols-2 sm:gap-6 sm:py-6">
-              <div className="min-w-0">
-                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#704080] sm:text-sm">
-                  Bill To
-                </h3>
-                <p className="break-words font-semibold">
-                  {selectedClient?.name || "Unknown Client"}
-                </p>
-                <p className="mt-1 break-words text-sm text-gray-600">
-                  {selectedClient?.phone || "-"}
-                </p>
-                <p className="mt-1 break-all text-sm text-gray-600">
-                  {selectedClient?.email || ""}
-                </p>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-600">
-                  {selectedClient?.address || ""}
-                </p>
-                <p className="mt-2 text-xs text-gray-500">
-                  Client ID: #{selectedOrder.clientId}
-                </p>
-              </div>
-
-              <div className="min-w-0">
-                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#704080] sm:text-sm">
-                  Order Details
-                </h3>
-                <p className="break-words text-sm">
-                  <strong>Garment:</strong> {selectedOrder.garmentType}
-                </p>
-                <p className="mt-2 text-sm">
-                  <strong>Trial Date:</strong>{" "}
-                  {selectedOrder.trialDate || "-"}
-                </p>
-                <p className="mt-2 text-sm">
-                  <strong>Delivery Date:</strong>{" "}
-                  {selectedOrder.deliveryDate || "-"}
-                </p>
-                <p className="mt-2 text-sm">
-                  <strong>Order Status:</strong> {selectedOrder.status}
-                </p>
-              </div>
-            </div>
-
-            {/* GARMENT TABLE */}
-            <div className="w-full min-w-0">
-              <table className="w-full border-collapse text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-[#704080] text-white">
-                    <th className="p-2 sm:p-3">Description</th>
-                    <th className="p-2 text-right sm:p-3">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-b border-[#eaddec]">
-                    <td className="p-2 sm:p-3">
-                      <p className="font-semibold">
-                        {selectedOrder.garmentType}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-500">
-                        Tailoring / Stitching Service
-                      </p>
-                    </td>
-                    <td className="whitespace-nowrap p-2 text-right font-semibold sm:p-3">
-                      {money(selectedOrder.totalAmount)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* MEASUREMENTS */}
-            {Object.keys(selectedOrder.measurements || {}).length > 0 && (
-              <div className="mt-5 sm:mt-6">
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-[#704080] sm:text-sm">
-                  Measurements
-                </h3>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {Object.entries(selectedOrder.measurements).map(
-                    ([key, value]) => (
-                      <div
-                        key={key}
-                        className="min-w-0 rounded-lg bg-[#f8f5fa] p-2 sm:p-3"
-                      >
-                        <p className="break-words text-xs capitalize text-gray-500">
-                          {key.replace(/([A-Z])/g, " $1")}
-                        </p>
-                        <p className="mt-1 break-words text-sm font-semibold">
-                          {value || "-"}
-                        </p>
-                      </div>
-                    )
+            <div className="px-5 py-6 sm:px-8 sm:py-8">
+              {/* BILL TO + ORDER DETAILS */}
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-8">
+                <section className="rounded-xl border border-[#eee3ef] bg-[#fdfafd] p-4 sm:p-5">
+                  <p className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+                    Bill To
+                  </p>
+                  <h2 className="break-words text-lg font-bold text-[#493765]">
+                    {selectedClient?.name || "Unknown Client"}
+                  </h2>
+                  <p className="mt-2 break-words text-sm text-gray-600">
+                    {selectedClient?.phone || "-"}
+                  </p>
+                  {selectedClient?.email && (
+                    <p className="mt-1 break-all text-sm text-gray-600">
+                      {selectedClient.email}
+                    </p>
                   )}
-                </div>
+                  {selectedClient?.address && (
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-600">
+                      {selectedClient.address}
+                    </p>
+                  )}
+                </section>
+
+                <section className="rounded-xl border border-[#eee3ef] bg-[#fdfafd] p-4 sm:p-5">
+                  <p className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+                    Order Details
+                  </p>
+                  <div className="space-y-3 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-gray-500">Garment</span>
+                      <strong className="text-right text-[#493765]">
+                        {selectedOrder.garmentType}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-gray-500">Trial Date</span>
+                      <strong className="text-right">
+                        {selectedOrder.trialDate || "-"}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-gray-500">Delivery Date</span>
+                      <strong className="text-right">
+                        {selectedOrder.deliveryDate || "-"}
+                      </strong>
+                    </div>
+                  </div>
+                </section>
               </div>
-            )}
 
-            {/* NOTES */}
-            {selectedOrder.specialNotes && (
-              <div className="mt-5 sm:mt-6">
-                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#704080] sm:text-sm">
-                  Special Instructions
-                </h3>
-                <p className="whitespace-pre-wrap break-words text-sm text-gray-700">
-                  {selectedOrder.specialNotes}
-                </p>
-              </div>
-            )}
-
-            {/* PAYMENT SUMMARY */}
-            <div className="mt-6 flex justify-end sm:mt-8">
-              <div className="w-full space-y-3 sm:max-w-sm">
-                <div className="flex justify-between gap-3 text-sm">
-                  <span>Total Amount</span>
-                  <strong className="whitespace-nowrap">
-                    {money(selectedOrder.totalAmount)}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between gap-3 text-sm text-green-700">
-                  <span>Initial Advance</span>
-                  <strong className="whitespace-nowrap">
-                    {money(selectedOrder.advanceAmount)}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between gap-3 text-sm text-green-700">
-                  <span>Additional Payments</span>
-                  <strong className="whitespace-nowrap">
-                    {money(additionalPaid)}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between gap-3 border-t border-[#eaddec] pt-3 text-sm font-bold sm:text-base">
-                  <span>Total Received</span>
-                  <span className="whitespace-nowrap text-green-700">
-                    {money(totalPaid)}
-                  </span>
-                </div>
-
-                <div className="flex justify-between gap-3 rounded-lg bg-[#f8f0fa] p-3 text-base font-bold text-[#704080] sm:text-lg">
-                  <span>Balance Due</span>
-                  <span className="whitespace-nowrap">
-                    {money(balance)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* PAYMENT HISTORY */}
-            {(selectedOrder.advanceAmount > 0 ||
-              additionalPayments.length > 0) && (
-              <div className="mt-6 sm:mt-8">
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-[#704080] sm:text-sm">
-                  Payment History
+              {/* ITEM TABLE */}
+              <section className="mt-7 sm:mt-9">
+                <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+                  Order Summary
                 </h3>
 
-                <div className="w-full min-w-0">
-                  <table className="w-full border-collapse text-left text-[10px] sm:text-xs">
+                <div className="overflow-hidden rounded-xl border border-[#eaddec]">
+                  <table className="w-full border-collapse text-left text-xs sm:text-sm">
                     <thead>
-                      <tr className="bg-[#f8f5fa]">
-                        <th className="p-2">Date</th>
-                        <th className="p-2">Description</th>
-                        <th className="p-2">Mode</th>
-                        <th className="p-2 text-right">Amount</th>
+                      <tr className="bg-[#493765] text-white">
+                        <th className="p-3 font-semibold sm:p-4">
+                          Description
+                        </th>
+                        <th className="p-3 text-right font-semibold sm:p-4">
+                          Amount
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedOrder.advanceAmount > 0 && (
-                        <tr className="border-b border-[#eaddec]">
-                          <td className="p-2">
-                            {selectedOrder.orderDate || "-"}
-                          </td>
-                          <td className="p-2">Initial Advance</td>
-                          <td className="p-2">
-                            {selectedOrder.paymentMode || "-"}
-                          </td>
-                          <td className="whitespace-nowrap p-2 text-right">
-                            {money(selectedOrder.advanceAmount)}
-                          </td>
-                        </tr>
-                      )}
-
-                      {additionalPayments.map((payment) => (
-                        <tr
-                          key={payment.id}
-                          className="border-b border-[#eaddec]"
-                        >
-                          <td className="p-2">{payment.paymentDate}</td>
-                          <td className="break-words p-2">
-                            {payment.note || "Additional Payment"}
-                          </td>
-                          <td className="p-2">{payment.paymentMode}</td>
-                          <td className="whitespace-nowrap p-2 text-right">
-                            {money(payment.amount)}
-                          </td>
-                        </tr>
-                      ))}
+                      <tr className="bg-white">
+                        <td className="p-3 sm:p-4">
+                          <p className="font-semibold text-[#493765]">
+                            {selectedOrder.garmentType}
+                          </p>
+                          <p className="mt-1 text-xs text-gray-500">
+                            Tailoring / Stitching Service
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap p-3 text-right font-semibold text-[#493765] sm:p-4">
+                          {money(selectedOrder.totalAmount)}
+                        </td>
+                      </tr>
                     </tbody>
                   </table>
                 </div>
-              </div>
-            )}
+              </section>
 
-            {/* FOOTER */}
-            <div className="mt-8 border-t border-[#eaddec] pt-5 text-center sm:mt-10 sm:pt-6">
-              <p className="text-sm font-semibold text-[#704080]">
-                Thank you for choosing KRISHA DESIGNER BOUTIQUE!
-              </p>
-              <p className="mt-2 text-xs text-gray-500">
-                We appreciate your trust and support.
-              </p>
-              <p className="mt-5 text-xs text-gray-400">
-                This is a computer-generated invoice.
-              </p>
+              {/* SPECIAL NOTES */}
+              {selectedOrder.specialNotes && (
+                <section className="mt-6 rounded-xl border border-[#eee3ef] bg-[#fdfafd] p-4">
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+                    Special Instructions
+                  </h3>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
+                    {selectedOrder.specialNotes}
+                  </p>
+                </section>
+              )}
+
+              {/* PAYMENT SUMMARY */}
+              <section className="payment-summary mt-7 flex justify-end sm:mt-9">
+                <div className="w-full overflow-hidden rounded-xl border border-[#eaddec] sm:max-w-md">
+                  <div className="space-y-3 p-4 sm:p-5">
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="text-gray-600">Total Amount</span>
+                      <strong className="whitespace-nowrap text-[#493765]">
+                        {money(selectedOrder.totalAmount)}
+                      </strong>
+                    </div>
+
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="text-gray-600">Initial Advance</span>
+                      <strong className="whitespace-nowrap text-green-700">
+                        {money(selectedOrder.advanceAmount)}
+                      </strong>
+                    </div>
+
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="text-gray-600">
+                        Additional Payments
+                      </span>
+                      <strong className="whitespace-nowrap text-green-700">
+                        {money(additionalPaid)}
+                      </strong>
+                    </div>
+
+                    <div className="flex justify-between gap-3 border-t border-[#eaddec] pt-3 text-sm font-bold">
+                      <span className="text-[#493765]">Total Received</span>
+                      <span className="whitespace-nowrap text-green-700">
+                        {money(totalPaid)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 bg-[#493765] px-4 py-4 text-white sm:px-5">
+                    <span className="text-sm font-semibold sm:text-base">
+                      Balance Due
+                    </span>
+                    <span className="whitespace-nowrap text-lg font-bold sm:text-xl">
+                      {money(balance)}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* PAYMENT HISTORY */}
+              {(selectedOrder.advanceAmount > 0 ||
+                additionalPayments.length > 0) && (
+                <section className="mt-7 sm:mt-9">
+                  <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+                    Payment History
+                  </h3>
+
+                  <div className="overflow-hidden rounded-xl border border-[#eaddec]">
+                    <table className="w-full border-collapse text-left text-[10px] sm:text-xs">
+                      <thead>
+                        <tr className="bg-[#f8f0fa] text-[#493765]">
+                          <th className="p-2 sm:p-3">Date</th>
+                          <th className="p-2 sm:p-3">Description</th>
+                          <th className="p-2 sm:p-3">Mode</th>
+                          <th className="p-2 text-right sm:p-3">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedOrder.advanceAmount > 0 && (
+                          <tr className="border-t border-[#eaddec]">
+                            <td className="p-2 sm:p-3">
+                              {selectedOrder.orderDate || "-"}
+                            </td>
+                            <td className="p-2 sm:p-3">Initial Advance</td>
+                            <td className="p-2 sm:p-3">
+                              {selectedOrder.paymentMode || "-"}
+                            </td>
+                            <td className="whitespace-nowrap p-2 text-right sm:p-3">
+                              {money(selectedOrder.advanceAmount)}
+                            </td>
+                          </tr>
+                        )}
+
+                        {additionalPayments.map((payment) => (
+                          <tr
+                            key={payment.id}
+                            className="border-t border-[#eaddec]"
+                          >
+                            <td className="p-2 sm:p-3">
+                              {payment.paymentDate}
+                            </td>
+                            <td className="break-words p-2 sm:p-3">
+                              {payment.note || "Additional Payment"}
+                            </td>
+                            <td className="p-2 sm:p-3">
+                              {payment.paymentMode}
+                            </td>
+                            <td className="whitespace-nowrap p-2 text-right sm:p-3">
+                              {money(payment.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
+              {/* FOOTER */}
+              <footer className="mt-9 border-t border-[#eaddec] pt-6 text-center sm:mt-11">
+                <p className="text-sm font-semibold text-[#704080]">
+                  Thank you for choosing us!
+                </p>
+                <p className="mt-2 text-xs text-gray-500">
+                  We appreciate your trust and support.
+                </p>
+                <div className="mx-auto my-4 h-px w-16 bg-[#d9c3df]" />
+                <p className="text-[10px] text-gray-400">
+                  This is a computer-generated invoice.
+                </p>
+              </footer>
             </div>
           </div>
         </>

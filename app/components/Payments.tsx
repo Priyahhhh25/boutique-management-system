@@ -2,9 +2,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
 
 type Client = {
   id: number;
+  dbId?: string;
   name: string;
   phone: string;
   email: string;
@@ -13,6 +15,7 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+  dbId?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -25,6 +28,7 @@ type BoutiqueOrder = {
 
 type PaymentRecord = {
   id: number;
+  dbId?: string;
   orderId: number;
   amount: number;
   date: string;
@@ -62,15 +66,93 @@ export default function Payments({ clients, orders }: Props) {
   const [note, setNote] = useState("");
 
   useEffect(() => {
+  let active = true;
+
+  const loadPayments = async () => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) setPayments(JSON.parse(saved));
-    } catch {
-      setPayments([]);
-    } finally {
-      setLoaded(true);
+      const savedPayments = localStorage.getItem(STORAGE_KEY);
+      const localPayments: PaymentRecord[] = savedPayments
+        ? JSON.parse(savedPayments)
+        : [];
+
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) {
+        if (active) {
+          setPayments(localPayments);
+          setLoaded(true);
+        }
+        return;
+      }
+
+      const orderDbIds = orders
+        .filter((order) => order.dbId)
+        .map((order) => order.dbId as string);
+
+      if (orderDbIds.length === 0) {
+        if (active) {
+          setPayments(localPayments);
+          setLoaded(true);
+        }
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("payments")
+        .select("*")
+        .eq("user_id", user.id)
+        .in("order_id", orderDbIds)
+        .order("payment_date", { ascending: false });
+
+      if (error) throw error;
+
+      const loadedPayments: PaymentRecord[] = (data || [])
+        .map((row) => {
+          const order = orders.find(
+            (item) => item.dbId === row.order_id
+          );
+
+          if (!order) return null;
+
+          return {
+            id: Date.parse(row.created_at || row.payment_date) || Date.now(),
+            dbId: row.id,
+            orderId: order.id,
+            amount: Number(row.amount),
+            date: row.payment_date,
+            mode: row.payment_mode,
+            note: row.notes || "",
+          };
+        })
+        .filter((payment) => payment !== null) as PaymentRecord[];
+
+      if (active) {
+        setPayments(
+          loadedPayments.length > 0 ? loadedPayments : localPayments
+        );
+        setLoaded(true);
+      }
+    } catch (error) {
+      console.error("Payments loading failed:", error);
+
+      const savedPayments = localStorage.getItem(STORAGE_KEY);
+
+      if (active) {
+        setPayments(savedPayments ? JSON.parse(savedPayments) : []);
+        setLoaded(true);
+      }
     }
-  }, []);
+  };
+
+  loadPayments();
+
+  return () => {
+    active = false;
+  };
+}, [orders]);
 
   useEffect(() => {
     if (loaded) {
@@ -87,12 +169,15 @@ export default function Payments({ clients, orders }: Props) {
       ?? "Unknown Client";
   }
 
-  function getAdditionalPaid(orderId: number) {
-    return payments
-      .filter((payment) => payment.orderId === orderId)
-      .reduce((sum, payment) => sum + payment.amount, 0);
-  }
-
+function getAdditionalPaid(orderId: number) {
+  return payments
+    .filter(
+      (payment) =>
+        payment.orderId === orderId &&
+        payment.note?.trim().toLowerCase() !== "initial advance"
+    )
+    .reduce((sum, payment) => sum + payment.amount, 0);
+}
   function getPaid(order: BoutiqueOrder) {
     return Number(order.advanceAmount || 0) + getAdditionalPaid(order.id);
   }
@@ -134,27 +219,59 @@ export default function Payments({ clients, orders }: Props) {
     0
   );
 
-  function addPayment() {
-    if (!selectedOrder) {
-      alert("Please select an order.");
+async function addPayment() {
+  if (!selectedOrder) {
+    alert("Please select an order.");
+    return;
+  }
+
+  if (!selectedOrder.dbId) {
+    alert("This order is not linked to Supabase. Please refresh and try again.");
+    return;
+  }
+
+  const paymentAmount = Number(amount);
+  const balance = getBalance(selectedOrder);
+
+  if (!amount || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+    alert("Please enter a valid payment amount.");
+    return;
+  }
+
+  if (paymentAmount > balance) {
+    alert(`Payment cannot exceed the pending balance of ${formatMoney(balance)}.`);
+    return;
+  }
+
+  try {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      alert("Please login again.");
       return;
     }
 
-    const paymentAmount = Number(amount);
-    const balance = getBalance(selectedOrder);
+    const { data, error } = await supabase
+      .from("payments")
+      .insert({
+        user_id: user.id,
+        order_id: selectedOrder.dbId,
+        amount: paymentAmount,
+        payment_mode: mode,
+        payment_date: date,
+        notes: note.trim() || null,
+      })
+      .select()
+      .single();
 
-    if (!amount || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
-      alert("Please enter a valid payment amount.");
-      return;
-    }
-
-    if (paymentAmount > balance) {
-      alert(`Payment cannot exceed the pending balance of ${formatMoney(balance)}.`);
-      return;
-    }
+    if (error) throw error;
 
     const newPayment: PaymentRecord = {
       id: Date.now(),
+      dbId: data.id,
       orderId: selectedOrder.id,
       amount: paymentAmount,
       date,
@@ -167,12 +284,20 @@ export default function Payments({ clients, orders }: Props) {
     setDate(today());
     setMode("Cash");
     setNote("");
-    alert("Payment saved successfully!");
-  }
 
-  const selectedPayments = selectedOrder
-    ? payments.filter((payment) => payment.orderId === selectedOrder.id)
-    : [];
+    alert("Payment saved successfully!");
+  } catch (error: any) {
+    console.error("Payment save failed:", error);
+    alert(error?.message || "Payment could not be saved.");
+  }
+}
+const selectedPayments: PaymentRecord[] = selectedOrder
+  ? payments.filter(
+      (payment) =>
+        payment.orderId === selectedOrder.id &&
+        payment.note?.trim().toLowerCase() !== "initial advance"
+    )
+  : [];
 
   function getStatusStyle(status: string) {
     if (status === "Paid") return "bg-green-100 text-green-700";

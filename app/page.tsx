@@ -9,16 +9,20 @@ import Reports from "./components/Reports";
 import DashboardOverview from "./components/DashboardOverview";
 import Orders from "./components/Orders";
 import AuthGate from "./components/AuthGate";
+import { supabase } from "@/lib/supabase";
+import StitchingGallery from "./components/StitchingGallery";
 type Client = {
   id: number;
+  dbId?: string;
   name: string;
   phone: string;
   email: string;
   address: string;
 };
-
 type BoutiqueOrder = {
   id: number;
+  dbId?: string;
+  orderItemDbId?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -50,6 +54,7 @@ const menu = [
   ["♙", "Clients"],
   ["▤", "Orders"],
   ["▧", "Design Gallery"],
+  ["✂", "Stitching Gallery"],
   ["◷", "Tasks & Stitching"],
   ["₹", "Payments"],
   ["▣", "Invoices"],
@@ -251,42 +256,243 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
 
   const balanceAmount =
     Number(orderForm.totalAmount || 0) - Number(orderForm.advanceAmount || 0);
 
-  // Load clients
+  
+  // Load clients from Supabase
   useEffect(() => {
-    try {
-      const savedClients = localStorage.getItem("krisha-boutique-clients");
-      setClients(savedClients ? JSON.parse(savedClients) : initialClients);
-    } catch {
-      setClients(initialClients);
-    } finally {
-      setClientsLoaded(true);
+    let active = true;
+
+    async function loadClients() {
+      const savedClients = localStorage.getItem(
+        "krisha-boutique-clients"
+      );
+
+      let localClients: Client[] = initialClients;
+
+      try {
+        if (savedClients) {
+          localClients = JSON.parse(savedClients);
+        }
+      } catch {
+        localClients = initialClients;
+      }
+
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          if (active) setClients(localClients);
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from("clients")
+          .select("*")
+          .order("created_at", { ascending: true });
+
+        if (error) throw error;
+
+        // First-time migration of existing local clients
+        if (!data || data.length === 0) {
+          const records = localClients.map((client) => ({
+            user_id: user.id,
+            client_code: String(client.id),
+            name: client.name,
+            phone: client.phone,
+            email: client.email || "",
+            address: client.address || "",
+          }));
+
+          if (records.length > 0) {
+            const { error: insertError } = await supabase
+              .from("clients")
+              .insert(records);
+
+            if (insertError) throw insertError;
+          }
+        }
+
+        const { data: clientsData, error: fetchError } =
+          await supabase
+            .from("clients")
+            .select("*")
+            .order("created_at", { ascending: true });
+
+        if (fetchError) throw fetchError;
+
+        const formattedClients: Client[] = (clientsData || []).map(
+          (client, index) => ({
+            id: Number(client.client_code) || index + 1,
+            dbId: client.id,
+            name: client.name,
+            phone: client.phone,
+            email: client.email || "",
+            address: client.address || "",
+          })
+        );
+
+        if (active) setClients(formattedClients);
+      } catch (error) {
+        console.error("Supabase client loading failed:", error);
+
+        if (active) setClients(localClients);
+      } finally {
+        if (active) setClientsLoaded(true);
+      }
     }
+
+    loadClients();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Save clients
-  useEffect(() => {
-    if (clientsLoaded) {
-      localStorage.setItem("krisha-boutique-clients", JSON.stringify(clients));
-    }
-  }, [clients, clientsLoaded]);
+// Load orders
+useEffect(() => {
+  if (!clientsLoaded) return;
 
-  // Load orders
-  useEffect(() => {
+  let active = true;
+
+  async function loadOrders() {
+    let localOrders: BoutiqueOrder[] = [];
+
+    // Read localStorage backup
     try {
       const savedOrders = localStorage.getItem("krisha-boutique-orders");
-      if (savedOrders) setOrders(JSON.parse(savedOrders));
-    } catch {
-      setOrders([]);
-    } finally {
-      setOrdersLoaded(true);
-    }
-  }, []);
 
+      if (savedOrders) {
+        localOrders = JSON.parse(savedOrders);
+      }
+    } catch {
+      localOrders = [];
+    }
+
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        if (active) setOrders(localOrders);
+        return;
+      }
+
+      // Load orders from Supabase
+      const { data: orderRows, error } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: true });
+
+      if (error) throw error;
+
+      // Keep local backup when database has no orders
+      if (!orderRows || orderRows.length === 0) {
+        if (active) setOrders(localOrders);
+        return;
+      }
+
+      const orderIds = orderRows.map((order) => order.id);
+
+      // Load order items
+      const { data: itemRows, error: itemError } = await supabase
+        .from("order_items")
+        .select("*")
+        .eq("user_id", user.id)
+        .in("order_id", orderIds);
+
+      if (itemError) throw itemError;
+
+      const items = itemRows || [];
+      const itemIds = items.map((item) => item.id);
+
+      // Load measurements
+      let measurementRows: any[] = [];
+
+      if (itemIds.length > 0) {
+        const { data, error: measurementError } = await supabase
+          .from("measurements")
+          .select("*")
+          .eq("user_id", user.id)
+          .in("order_item_id", itemIds);
+
+        if (measurementError) throw measurementError;
+
+        measurementRows = data || [];
+      }
+
+const loadedOrders = orderRows
+        .map((order, index) => {
+          const client = clients.find(
+            (item) => item.dbId === order.client_id
+          );
+
+          if (!client) return null;
+
+          const orderItem = items.find(
+            (item) => item.order_id === order.id
+          );
+
+          const measurement = measurementRows.find(
+            (item) => item.order_item_id === orderItem?.id
+          );
+
+          const numericId = Number(order.order_code);
+
+          return {
+            id:
+              Number.isFinite(numericId) && numericId > 0
+                ? numericId
+                : Date.parse(order.created_at || "") || index + 1,
+
+            dbId: order.id,
+            orderItemDbId: orderItem?.id,
+
+            clientId: client.id,
+            orderDate: order.order_date || "",
+            garmentType: order.garment_type || "",
+            measurements: measurement?.measurement_data || {},
+            specialNotes:
+              order.special_notes || orderItem?.instructions || "",
+            totalAmount: Number(order.total_amount || 0),
+            advanceAmount: Number(order.advance_amount || 0),
+            balanceAmount: Number(order.balance_amount || 0),
+            deliveryDate: order.delivery_date || "",
+            trialDate: order.trial_date || "",
+            status: order.status || "Pending",
+            unit: "Inches",
+            paymentMode: order.payment_mode || "Cash",
+          };
+        })
+        .filter((order) => order !== null) as BoutiqueOrder[];
+
+      if (active) setOrders(loadedOrders);
+    } catch (error) {
+      console.error("Orders loading failed:", error);
+
+      // Use local backup if Supabase loading fails
+      if (active) setOrders(localOrders);
+    } finally {
+      if (active) setOrdersLoaded(true);
+    }
+  }
+
+  loadOrders();
+
+  return () => {
+    active = false;
+  };
+}, [clientsLoaded, clients]);
   // Save orders
   useEffect(() => {
     if (ordersLoaded) {
@@ -311,23 +517,104 @@ export default function Home() {
     setShowForm(true);
   }
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+ 
+async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      alert("Please login again.");
+      return;
+    }
 
     if (editingId !== null) {
+      const existingClient = clients.find(
+        (client) => client.id === editingId
+      );
+
+      if (!existingClient?.dbId) {
+        alert("Client database ID not found. Please reload the page.");
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("clients")
+        .update({
+          name: form.name,
+          phone: form.phone,
+          email: form.email,
+          address: form.address,
+        })
+        .eq("id", existingClient.dbId)
+        .select()
+        .single();
+
+      if (error) throw error;
+
       setClients((current) =>
         current.map((client) =>
-          client.id === editingId ? { ...client, ...form } : client
+          client.id === editingId
+            ? {
+                ...client,
+                name: data.name,
+                phone: data.phone,
+                email: data.email || "",
+                address: data.address || "",
+                dbId: data.id,
+              }
+            : client
         )
       );
+
+      alert("Client updated successfully!");
     } else {
-      setClients((current) => [...current, { id: Date.now(), ...form }]);
+      const newId = Date.now();
+
+      const { data, error } = await supabase
+        .from("clients")
+        .insert({
+          user_id: user.id,
+          client_code: String(newId),
+          name: form.name,
+          phone: form.phone,
+          email: form.email,
+          address: form.address,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setClients((current) => [
+        ...current,
+        {
+          id: newId,
+          dbId: data.id,
+          name: data.name,
+          phone: data.phone,
+          email: data.email || "",
+          address: data.address || "",
+        },
+      ]);
+
+      alert("Client saved successfully!");
     }
 
     setShowForm(false);
     setForm(emptyForm);
     setEditingId(null);
+
+  } catch (error) {
+    console.error("Client save failed:", error);
+    alert("Unable to save client. Please check your connection and try again.");
   }
+}
+
 // Remove orders that no longer have a matching client
 useEffect(() => {
   if (!clientsLoaded || !ordersLoaded) return;
@@ -385,24 +672,154 @@ useEffect(() => {
 
 }, [clientsLoaded, ordersLoaded, clients, orders]);
 async function deleteClient(id: number) {
-  if (!window.confirm(
-    "Delete this client and all related orders, payments and design photos?"
-  )) {
+  if (
+    !window.confirm(
+      "Delete this client and all related orders, measurements, payments and design photos?"
+    )
+  ) {
     return;
   }
 
   try {
-    // Find related orders (handles number and string IDs)
+    const client = clients.find((item) => item.id === id);
+
+    if (!client?.dbId) {
+      alert("Client database ID not found. Please reload the page.");
+      return;
+    }
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      alert("Please login again.");
+      return;
+    }
+
+    // Find related database orders
+    const { data: dbOrders, error: ordersError } = await supabase
+      .from("orders")
+      .select("id")
+      .eq("client_id", client.dbId)
+      .eq("user_id", user.id);
+
+    if (ordersError) throw ordersError;
+
+    const dbOrderIds = (dbOrders || []).map((order) => order.id);
+
+    let dbOrderItemIds: string[] = [];
+
+    if (dbOrderIds.length > 0) {
+      const { data: items, error: itemsError } = await supabase
+        .from("order_items")
+        .select("id")
+        .in("order_id", dbOrderIds)
+        .eq("user_id", user.id);
+
+      if (itemsError) throw itemsError;
+
+      dbOrderItemIds = (items || []).map((item) => item.id);
+    }
+
+    // Find design photo storage paths
+    let storagePaths: string[] = [];
+
+    if (dbOrderItemIds.length > 0) {
+      const { data: photos, error: photosError } = await supabase
+        .from("design_photos")
+        .select("storage_path")
+        .in("order_item_id", dbOrderItemIds)
+        .eq("user_id", user.id);
+
+      if (photosError) throw photosError;
+
+      storagePaths = (photos || [])
+        .map((photo) => photo.storage_path)
+        .filter(Boolean);
+    }
+
+    // Delete files from Supabase Storage
+    if (storagePaths.length > 0) {
+      const { error } = await supabase.storage
+        .from("boutique-design-photos")
+        .remove(storagePaths);
+
+      if (error) throw error;
+    }
+
+    // Delete related database records
+    if (dbOrderItemIds.length > 0) {
+      const { error } = await supabase
+        .from("design_photos")
+        .delete()
+        .in("order_item_id", dbOrderItemIds)
+        .eq("user_id", user.id);
+
+      if (error) throw error;
+
+      const { error: measurementError } = await supabase
+        .from("measurements")
+        .delete()
+        .in("order_item_id", dbOrderItemIds)
+        .eq("user_id", user.id);
+
+      if (measurementError) throw measurementError;
+    }
+
+    const { error: clientMeasurementsError } = await supabase
+      .from("measurements")
+      .delete()
+      .eq("client_id", client.dbId)
+      .eq("user_id", user.id);
+
+    if (clientMeasurementsError) throw clientMeasurementsError;
+
+    if (dbOrderIds.length > 0) {
+      const { error: paymentsError } = await supabase
+        .from("payments")
+        .delete()
+        .in("order_id", dbOrderIds)
+        .eq("user_id", user.id);
+
+      if (paymentsError) throw paymentsError;
+    }
+
+    if (dbOrderItemIds.length > 0) {
+      const { error: itemsDeleteError } = await supabase
+        .from("order_items")
+        .delete()
+        .in("id", dbOrderItemIds)
+        .eq("user_id", user.id);
+
+      if (itemsDeleteError) throw itemsDeleteError;
+    }
+
+    if (dbOrderIds.length > 0) {
+      const { error: ordersDeleteError } = await supabase
+        .from("orders")
+        .delete()
+        .in("id", dbOrderIds)
+        .eq("user_id", user.id);
+
+      if (ordersDeleteError) throw ordersDeleteError;
+    }
+
+    // Delete client from Supabase
+    const { error: clientDeleteError } = await supabase
+      .from("clients")
+      .delete()
+      .eq("id", client.dbId)
+      .eq("user_id", user.id);
+
+    if (clientDeleteError) throw clientDeleteError;
+
+    // Remove existing local related data
     const clientOrderIds = orders
-      .filter(
-        (order) => String(order.clientId) === String(id)
-      )
+      .filter((order) => String(order.clientId) === String(id))
       .map((order) => String(order.id));
 
-    // Delete related design photos
-    await deletePhotosForClient(id);
-
-    // Delete related payments
     const savedPayments = localStorage.getItem(
       "krisha-boutique-payments"
     );
@@ -410,29 +827,27 @@ async function deleteClient(id: number) {
     if (savedPayments) {
       const payments = JSON.parse(savedPayments);
 
-      const remainingPayments = payments.filter(
-        (payment: { orderId: number | string }) =>
-          !clientOrderIds.includes(String(payment.orderId))
-      );
-
       localStorage.setItem(
         "krisha-boutique-payments",
-        JSON.stringify(remainingPayments)
+        JSON.stringify(
+          payments.filter(
+            (payment: { orderId: number | string }) =>
+              !clientOrderIds.includes(String(payment.orderId))
+          )
+        )
       );
     }
 
-    // Delete related orders
-    const remainingOrders = orders.filter(
-      (order) => String(order.clientId) !== String(id)
+    await deletePhotosForClient(id);
+
+    setOrders((current) =>
+      current.filter(
+        (order) => String(order.clientId) !== String(id)
+      )
     );
 
-    setOrders(remainingOrders);
-
-    // Delete client
     setClients((current) =>
-      current.filter(
-        (client) => String(client.id) !== String(id)
-      )
+      current.filter((item) => item.id !== id)
     );
 
     if (selectedClient?.id === id) {
@@ -440,12 +855,21 @@ async function deleteClient(id: number) {
       setActivePage("Clients");
     }
 
-    alert("Client and related records deleted successfully!");
+    alert("Client and related database records deleted successfully!");
 
-  } catch (error) {
-    console.error("Client deletion failed:", error);
-    alert("Unable to delete all client records. Please try again.");
-  }
+  } catch (error: any) {
+  console.error("Client deletion failed:", {
+    message: error?.message,
+    details: error?.details,
+    hint: error?.hint,
+    code: error?.code,
+    error: JSON.stringify(error),
+  });
+
+  alert(
+    error?.message || "Client deletion failed. Check browser console."
+  );
+}
 }
   function openClientDetails(client: Client) {
     setSelectedClient(client);
@@ -453,29 +877,155 @@ async function deleteClient(id: number) {
     setActivePage("Client Details");
     setShowForm(false);
   }
+function editExistingOrder(order: BoutiqueOrder) {
+  setEditingOrderId(order.id);
 
-  function saveOrder() {
-    if (!selectedClient) return;
+  setOrderForm({
+    garmentType: order.garmentType,
+    unit: order.unit || "Inches",
+    totalAmount: String(order.totalAmount),
+    advanceAmount: String(order.advanceAmount),
+    deliveryDate: order.deliveryDate || "",
+    trialDate: order.trialDate || "",
+    paymentMode: order.paymentMode || "Cash",
+    measurements: { ...order.measurements },
+    specialNotes: order.specialNotes || "",
+  });
 
-    if (!orderForm.garmentType) {
-      alert("Please select a garment type.");
-      return;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function cancelOrderEdit() {
+  setEditingOrderId(null);
+  setOrderForm(emptyOrderForm);
+}
+async function saveOrder() {
+  if (!selectedClient) return;
+
+  if (!selectedClient.dbId) {
+    alert("Client database ID not found. Please refresh and try again.");
+    return;
+  }
+
+  if (!orderForm.garmentType) {
+    alert("Please select a garment type.");
+    return;
+  }
+
+  if (!orderForm.totalAmount || Number(orderForm.totalAmount) < 0) {
+    alert("Please enter a valid total amount.");
+    return;
+  }
+
+  if (Number(orderForm.advanceAmount || 0) > Number(orderForm.totalAmount)) {
+    alert("Advance amount cannot exceed total amount.");
+    return;
+  }
+
+  let createdOrderId: string | null = null;
+
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      throw new Error("Please login again.");
     }
 
-    if (!orderForm.totalAmount || Number(orderForm.totalAmount) < 0) {
-      alert("Please enter a valid total amount.");
-      return;
+    const orderId = Date.now();
+
+    // 1. Save main order
+    const { data: savedOrder, error: orderError } = await supabase
+      .from("orders")
+      .insert({
+        user_id: user.id,
+        client_id: selectedClient.dbId,
+        order_code: String(orderId),
+        order_date: new Date().toISOString().slice(0, 10),
+        garment_type: orderForm.garmentType,
+        special_notes: orderForm.specialNotes,
+        total_amount: Number(orderForm.totalAmount),
+        advance_amount: Number(orderForm.advanceAmount || 0),
+        balance_amount: balanceAmount,
+        delivery_date: orderForm.deliveryDate || null,
+        trial_date: orderForm.trialDate || null,
+        status: "Pending",
+        payment_mode: orderForm.paymentMode,
+      })
+      .select()
+      .single();
+
+    if (orderError) throw orderError;
+
+    createdOrderId = savedOrder.id;
+    // 2. Save initial advance payment
+const initialAdvance = Number(orderForm.advanceAmount || 0);
+
+if (initialAdvance > 0) {
+  const { error: paymentError } = await supabase
+    .from("payments")
+    .insert({
+      user_id: user.id,
+      order_id: savedOrder.id,
+      amount: initialAdvance,
+      payment_mode: orderForm.paymentMode,
+      payment_date: savedOrder.order_date,
+      notes: "Initial advance",
+    });
+
+  if (paymentError) throw paymentError;
+}
+
+    // 3. Save garment item
+    const { data: savedItem, error: itemError } = await supabase
+      .from("order_items")
+      .insert({
+        user_id: user.id,
+        order_id: savedOrder.id,
+        item_name: orderForm.garmentType,
+        garment_type: orderForm.garmentType,
+        quantity: 1,
+        instructions: orderForm.specialNotes,
+        unit_price: Number(orderForm.totalAmount),
+        delivery_date: orderForm.deliveryDate || null,
+        trial_date: orderForm.trialDate || null,
+        status: "Pending",
+      })
+      .select()
+      .single();
+
+    if (itemError) throw itemError;
+
+    // 4. Save measurements
+    const measurementData = Object.fromEntries(
+      Object.entries(orderForm.measurements).filter(
+        ([, value]) => value.trim() !== ""
+      )
+    );
+
+    if (Object.keys(measurementData).length > 0) {
+      const { error: measurementError } = await supabase
+        .from("measurements")
+        .insert({
+          user_id: user.id,
+          client_id: selectedClient.dbId,
+          order_item_id: savedItem.id,
+          measurement_data: measurementData,
+          notes: orderForm.specialNotes,
+        });
+
+      if (measurementError) throw measurementError;
     }
 
-    if (Number(orderForm.advanceAmount || 0) > Number(orderForm.totalAmount)) {
-      alert("Advance amount cannot exceed total amount.");
-      return;
-    }
-
+    // 5. Update website state after successful save
     const newOrder: BoutiqueOrder = {
-      id: Date.now(),
+      id: orderId,
+      dbId: savedOrder.id,
+      orderItemDbId: savedItem.id,
       clientId: selectedClient.id,
-      orderDate: new Date().toISOString().slice(0, 10),
+      orderDate: savedOrder.order_date,
       garmentType: orderForm.garmentType,
       unit: orderForm.unit,
       paymentMode: orderForm.paymentMode,
@@ -491,9 +1041,26 @@ async function deleteClient(id: number) {
 
     setOrders((current) => [...current, newOrder]);
     setOrderForm(emptyOrderForm);
-    alert("Order saved successfully!");
-  }
 
+    alert("Order and measurements saved successfully!");
+  } catch (error: any) {
+    console.error("Order save failed:", error);
+
+    // Roll back the main order if a later step failed
+    if (createdOrderId) {
+      const { error: rollbackError } = await supabase
+        .from("orders")
+        .delete()
+        .eq("id", createdOrderId);
+
+      if (rollbackError) {
+        console.error("Order rollback failed:", rollbackError);
+      }
+    }
+
+    alert(error?.message || "Order could not be saved.");
+  }
+}
   const filteredClients = clients.filter((client) =>
     `${client.id} ${client.name} ${client.phone} ${client.email}`
       .toLowerCase()
@@ -514,6 +1081,218 @@ async function deleteClient(id: number) {
     (sum, order) => sum + order.totalAmount,
     0
   );
+  async function saveEditedOrder() {
+  if (!selectedClient || editingOrderId === null) return;
+
+  const existingOrder = orders.find(
+    (order) => order.id === editingOrderId
+  );
+
+  if (!existingOrder?.dbId || !existingOrder.orderItemDbId) {
+    alert("Order database details not found. Please reload and try again.");
+    return;
+  }
+
+  const total = Number(orderForm.totalAmount);
+  const advance = Number(orderForm.advanceAmount || 0);
+
+  if (!orderForm.garmentType) {
+    alert("Please select a garment type.");
+    return;
+  }
+
+  if (!orderForm.totalAmount || !Number.isFinite(total) || total < 0) {
+    alert("Please enter a valid total amount.");
+    return;
+  }
+
+  if (!Number.isFinite(advance) || advance < 0 || advance > total) {
+    alert("Please enter a valid advance amount.");
+    return;
+  }
+
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      throw new Error("Please login again.");
+    }
+
+    // Get existing payment records
+    const { data: paymentRows, error: paymentFetchError } =
+      await supabase
+        .from("payments")
+        .select("id, amount, notes")
+        .eq("order_id", existingOrder.dbId)
+        .eq("user_id", user.id);
+
+    if (paymentFetchError) throw paymentFetchError;
+
+    const initialPayments = (paymentRows || []).filter(
+      (payment) => payment.notes === "Initial advance"
+    );
+
+    const additionalPaid = (paymentRows || [])
+      .filter((payment) => payment.notes !== "Initial advance")
+      .reduce(
+        (sum, payment) => sum + Number(payment.amount || 0),
+        0
+      );
+
+    if (total < advance + additionalPaid) {
+      alert(
+        "Total amount cannot be less than the advance and additional payments already received."
+      );
+      return;
+    }
+
+    const measurementData = Object.fromEntries(
+      Object.entries(orderForm.measurements).filter(
+        ([, value]) => value.trim() !== ""
+      )
+    );
+
+    // 1. Update existing order
+    const { error: orderError } = await supabase
+      .from("orders")
+      .update({
+        garment_type: orderForm.garmentType,
+        special_notes: orderForm.specialNotes,
+        total_amount: total,
+        advance_amount: advance,
+        balance_amount: total - advance,
+        delivery_date: orderForm.deliveryDate || null,
+        trial_date: orderForm.trialDate || null,
+        payment_mode: orderForm.paymentMode,
+      })
+      .eq("id", existingOrder.dbId)
+      .eq("user_id", user.id);
+
+    if (orderError) throw orderError;
+
+    // 2. Update existing garment item
+    const { error: itemError } = await supabase
+      .from("order_items")
+      .update({
+        item_name: orderForm.garmentType,
+        garment_type: orderForm.garmentType,
+        instructions: orderForm.specialNotes,
+        unit_price: total,
+        delivery_date: orderForm.deliveryDate || null,
+        trial_date: orderForm.trialDate || null,
+      })
+      .eq("id", existingOrder.orderItemDbId)
+      .eq("user_id", user.id);
+
+    if (itemError) throw itemError;
+
+    // 3. Update existing measurements
+    const { data: existingMeasurements, error: measurementFetchError } =
+      await supabase
+        .from("measurements")
+        .select("id")
+        .eq("order_item_id", existingOrder.orderItemDbId)
+        .eq("user_id", user.id);
+
+    if (measurementFetchError) throw measurementFetchError;
+
+    if (existingMeasurements && existingMeasurements.length > 0) {
+      const { error: measurementError } = await supabase
+        .from("measurements")
+        .update({
+          measurement_data: measurementData,
+          notes: orderForm.specialNotes,
+        })
+        .eq("id", existingMeasurements[0].id)
+        .eq("user_id", user.id);
+
+      if (measurementError) throw measurementError;
+    } else if (Object.keys(measurementData).length > 0) {
+      const { error: measurementError } = await supabase
+        .from("measurements")
+        .insert({
+          user_id: user.id,
+          client_id: selectedClient.dbId,
+          order_item_id: existingOrder.orderItemDbId,
+          measurement_data: measurementData,
+          notes: orderForm.specialNotes,
+        });
+
+      if (measurementError) throw measurementError;
+    }
+
+    // 4. Update the initial advance payment only
+    if (initialPayments.length > 0) {
+      const initialPayment = initialPayments[0];
+
+      if (advance > 0) {
+        const { error: paymentError } = await supabase
+          .from("payments")
+          .update({
+            amount: advance,
+            payment_mode: orderForm.paymentMode,
+          })
+          .eq("id", initialPayment.id)
+          .eq("user_id", user.id);
+
+        if (paymentError) throw paymentError;
+      } else {
+        const { error: paymentError } = await supabase
+          .from("payments")
+          .delete()
+          .eq("id", initialPayment.id)
+          .eq("user_id", user.id);
+
+        if (paymentError) throw paymentError;
+      }
+    } else if (advance > 0) {
+      const { error: paymentError } = await supabase
+        .from("payments")
+        .insert({
+          user_id: user.id,
+          order_id: existingOrder.dbId,
+          amount: advance,
+          payment_mode: orderForm.paymentMode,
+          payment_date: existingOrder.orderDate,
+          notes: "Initial advance",
+        });
+
+      if (paymentError) throw paymentError;
+    }
+
+    // 5. Update website state
+    setOrders((current) =>
+      current.map((order) =>
+        order.id === editingOrderId
+          ? {
+              ...order,
+              garmentType: orderForm.garmentType,
+              measurements: { ...orderForm.measurements },
+              specialNotes: orderForm.specialNotes,
+              totalAmount: total,
+              advanceAmount: advance,
+              balanceAmount: total - advance,
+              deliveryDate: orderForm.deliveryDate,
+              trialDate: orderForm.trialDate,
+              paymentMode: orderForm.paymentMode,
+              unit: orderForm.unit,
+            }
+          : order
+      )
+    );
+
+    setEditingOrderId(null);
+    setOrderForm(emptyOrderForm);
+
+    alert("Order details and measurements updated successfully!");
+  } catch (error: any) {
+    console.error("Order update failed:", error);
+    alert(error?.message || "Unable to update order. Please try again.");
+  }
+}
 return (
   <AuthGate>
     <div className="min-h-screen bg-[#F7F2F8] text-[#30203D] sm:flex">
@@ -579,9 +1358,21 @@ return (
   </nav>
 
   <div className="mt-10 border-t border-white/15 pt-6">
-    <button className="block w-full rounded-xl px-4 py-3 text-left text-sm text-purple-100 hover:bg-white/10">
-      ⚙ Settings
-    </button>
+  <button
+  type="button"
+  onClick={() => {
+    setActivePage("Settings");
+    setShowForm(false);
+    setSidebarOpen(false);
+  }}
+  className={`block w-full rounded-xl px-4 py-3 text-left text-sm ${
+    activePage === "Settings"
+      ? "bg-white/10 font-semibold text-white"
+      : "text-purple-100 hover:bg-white/10"
+  }`}
+>
+  ⚙ Settings
+</button>
   </div>
 </aside>
 
@@ -619,17 +1410,31 @@ return (
 </div>
 
           <div className="flex items-center gap-3 rounded-xl border border-[#E9DCEB] bg-white px-4 py-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4C6D8] font-bold text-[#49305A]">
-              P
-            </div>
+          
+<div className="flex items-center gap-3 rounded-xl border border-[#E9DCEB] bg-white px-4 py-3">
+  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#E9DCEB] bg-white p-1">
+    <img
+      src="/krisha-logo.webp"
+      alt="Krisha Boutique Logo"
+      className="h-full w-full object-contain"
+    />
+  </div>
 
-            <div>
-              <p className="text-sm font-semibold">Pavani</p>
-              <p className="text-xs text-[#927E9D]">Boutique Owner</p>
-            </div>
+  <div>
+    <p className="text-sm font-semibold">Pavani</p>
+    <p className="text-xs text-[#927E9D]">Boutique Owner</p>
+  </div>
+</div>
           </div>
         </header>
-
+         {/* DASHBOARD */}
+{activePage === "Dashboard" && (
+  <DashboardOverview
+    clients={clients}
+    orders={orders}
+    onNavigate={setActivePage}
+  />
+)}
         {/* CLIENT DETAILS */}
         {activePage === "Client Details" && selectedClient && (
           <div className="space-y-6">
@@ -890,101 +1695,113 @@ return (
                 </div>
               </div>
 
-              {/* SPECIAL NOTES */}
-              <div className="mt-5">
-                <label className="mb-2 block font-medium">
-                  Special Notes / Stitching Instructions
-                </label>
+ 
+{/* SPECIAL NOTES */}
+<div className="mt-5">
+  <label className="mb-2 block font-medium">
+    Special Notes / Stitching Instructions
+  </label>
 
-                <textarea
-                  value={orderForm.specialNotes}
-                  onChange={(e) =>
-                    setOrderForm({
-                      ...orderForm,
-                      specialNotes: e.target.value,
-                    })
-                  }
-                  rows={3}
-                  placeholder="Enter extra instructions..."
-                  className="w-full rounded-lg border border-purple-200 p-3"
-                />
-              </div>
+  <textarea
+    value={orderForm.specialNotes}
+    onChange={(e) =>
+      setOrderForm({
+        ...orderForm,
+        specialNotes: e.target.value,
+      })
+    }
+    rows={3}
+    placeholder="Enter extra instructions..."
+    className="w-full rounded-lg border border-purple-200 p-3"
+  />
+</div>
 
-              {/* SAVE ORDER BUTTON */}
-              <div className="mt-8 flex justify-end border-t border-purple-100 pt-6">
-                <button
-                  type="button"
-                  onClick={saveOrder}
-                  className="rounded-lg bg-purple-700 px-8 py-3 font-semibold text-white hover:bg-purple-800"
-                >
-                  Save Order
-                </button>
-              </div>
-            </div>
+{/* SAVE / UPDATE ORDER BUTTON */}
+<div className="mt-8 flex flex-wrap justify-end gap-3 border-t border-purple-100 pt-6">
+  {editingOrderId !== null && (
+    <button
+      type="button"
+      onClick={cancelOrderEdit}
+      className="rounded-lg border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-100"
+    >
+      Cancel Edit
+    </button>
+  )}
 
-            {/* PREVIOUS ORDERS */}
-            <div className="rounded-xl border border-purple-100 bg-white p-6 shadow-sm">
-              <h2 className="text-xl font-semibold text-purple-900">
-                Previous Orders
-              </h2>
+  <button
+    type="button"
+    onClick={editingOrderId !== null ? saveEditedOrder : saveOrder}
+    className="rounded-lg bg-purple-700 px-8 py-3 font-semibold text-white hover:bg-purple-800"
+  >
+    {editingOrderId !== null ? "Save Changes" : "Save Order"}
+  </button>
+</div>
 
-              {clientOrders.length === 0 ? (
-                <p className="mt-3 text-gray-500">
-                  No previous orders found.
-                </p>
-              ) : (
-                <div className="mt-3 space-y-3">
-                  {clientOrders.map((order) => (
-                    <div
-                      key={order.id}
-                      className="rounded-lg bg-purple-50 p-4"
-                    >
-                      <p><strong>Order ID:</strong> {order.id}</p>
-                      <p><strong>Garment:</strong> {order.garmentType}</p>
-                      <p><strong>Date:</strong> {order.orderDate}</p>
-                      <p><strong>Amount:</strong> ₹{order.totalAmount}</p>
-                      <p><strong>Advance:</strong> ₹{order.advanceAmount}</p>
-                      <p><strong>Balance:</strong> ₹{order.balanceAmount}</p>
-                      <p><strong>Delivery:</strong> {order.deliveryDate || "Not set"}</p>
-                      <p><strong>Trial:</strong> {order.trialDate || "Not set"}</p>
-                      <p><strong>Status:</strong> {order.status}</p>
-                      <p><strong>Notes:</strong> {order.specialNotes || "—"}</p>
+</div> {/* GARMENTS CARD CLOSED */}
 
-                      <div className="mt-2">
-                        <strong>Measurements:</strong>
+{/* PREVIOUS ORDERS */}
+<div className="rounded-xl border border-purple-100 bg-white p-6 shadow-sm">
+  <h2 className="text-xl font-semibold text-purple-900">
+    Previous Orders
+  </h2>
 
-                        <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
-                          {Object.entries(order.measurements)
-                            .filter(([, value]) => value)
-                            .map(([label, value]) => (
-                              <p
-                                key={label}
-                                className="text-sm text-gray-700"
-                              >
-                                {label}: {value} {order.unit}
-                              </p>
-                            ))}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+  {clientOrders.length === 0 ? (
+    <p className="mt-3 text-gray-500">
+      No previous orders found.
+    </p>
+  ) : (
+    <div className="mt-3 space-y-3">
+      {clientOrders.map((order) => (
+        <div
+          key={order.id}
+          className="rounded-lg bg-purple-50 p-4"
+        >
+          <p><strong>Order ID:</strong> {order.id}</p>
+          <p><strong>Garment:</strong> {order.garmentType}</p>
+          <p><strong>Date:</strong> {order.orderDate}</p>
+          <p><strong>Amount:</strong> ₹{order.totalAmount}</p>
+          <p><strong>Advance:</strong> ₹{order.advanceAmount}</p>
+          <p><strong>Balance:</strong> ₹{order.balanceAmount}</p>
+          <p><strong>Delivery:</strong> {order.deliveryDate || "Not set"}</p>
+          <p><strong>Trial:</strong> {order.trialDate || "Not set"}</p>
+          <p><strong>Status:</strong> {order.status}</p>
+          <p><strong>Notes:</strong> {order.specialNotes || "—"}</p>
+
+          <div className="mt-2">
+            <strong>Measurements:</strong>
+
+            <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {Object.entries(order.measurements)
+                .filter(([, value]) => value)
+                .map(([label, value]) => (
+                  <p
+                    key={label}
+                    className="text-sm text-gray-700"
+                  >
+                    {label}: {value} {order.unit}
+                  </p>
+                ))}
             </div>
           </div>
-        )}
-{/* DASHBOARD */}
-{activePage === "Dashboard" && (
-  <DashboardOverview
-    clients={clients}
-    orders={orders}
-    onNavigate={(page) => {
-      setActivePage(page);
-      setShowForm(false);
-      setSidebarOpen(false);
-    }}
-  />
+
+          {/* EDIT BUTTON */}
+          <div className="mt-4 border-t border-purple-200 pt-3">
+            <button
+              type="button"
+              onClick={() => editExistingOrder(order)}
+              className="rounded-lg bg-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-800"
+            >
+              ✎ Edit Garment & Measurements
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  )}
+</div>
+</div>
 )}
+
        
 
         {/* CLIENTS */}
@@ -1225,17 +2042,52 @@ return (
         )}
 
         
-        {/* TASKS & STITCHING */}
+ {/* TASKS & STITCHING */}
 {activePage === "Tasks & Stitching" && (
   <TasksStitching
     clients={clients}
     orders={orders}
-    onUpdateStatus={(orderId, status) => {
-      setOrders((current) =>
-        current.map((order) =>
-          order.id === orderId ? { ...order, status } : order
-        )
+    onUpdateStatus={async (orderId, status) => {
+      const existingOrder = orders.find(
+        (order) => order.id === orderId
       );
+
+      if (!existingOrder?.dbId) {
+        alert("Order database details not found.");
+        return;
+      }
+
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          throw new Error("Please login again.");
+        }
+
+        const { error } = await supabase
+          .from("orders")
+          .update({ status })
+          .eq("id", existingOrder.dbId)
+          .eq("user_id", user.id);
+
+        if (error) throw error;
+
+        setOrders((current) =>
+          current.map((order) =>
+            order.id === orderId
+              ? { ...order, status }
+              : order
+          )
+        );
+
+        alert("Order status updated successfully!");
+      } catch (error: any) {
+        console.error("Status update failed:", error);
+        alert(error?.message || "Unable to update status.");
+      }
     }}
   />
 )}
@@ -1249,6 +2101,15 @@ return (
 {/* DESIGN GALLERY */}
 {activePage === "Design Gallery" && (
   <DesignGallery clients={clients} orders={orders} />
+)}
+{/* STITCHING GALLERY - CUSTOMER SHOWCASE */}
+{activePage === "Stitching Gallery" && (
+  <StitchingGallery mode="showcase" />
+)}
+
+{/* SETTINGS - STITCHING GALLERY MANAGEMENT */}
+{activePage === "Settings" && (
+  <StitchingGallery mode="manage" />
 )}
 {/* INVOICE */}
 {activePage === "Invoices" && (
@@ -1267,6 +2128,8 @@ return (
   activePage !== "Client Details" &&
   activePage !== "Orders" &&
   activePage !== "Design Gallery" &&
+  activePage !== "Stitching Gallery" &&
+  activePage !== "Settings" &&
   activePage !== "Tasks & Stitching" && 
   activePage !== "Payments" && 
   activePage !== "Invoices" &&

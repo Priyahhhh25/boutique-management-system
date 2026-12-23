@@ -88,7 +88,7 @@ const garmentFields: Record<string, MeasurementField[]> = {
     { label: "Arm Round" },
     { label: "Neck Round" },
     { label: "Head Round" },
-    { label: "Sleeves length", options: ["5", "7", "9", "11", "13", "16", "20", "22"] },
+    { label: "Sleeves length"}, 
     { label: "Sleeves Round" },
     { label: "Upper chest" },
     { label: "Main chest" },
@@ -1537,7 +1537,7 @@ return (
                           {field.label}
                         </label>
 
-                        {field.options ? (
+                         {field.options && field.label !== "Sleeves length" ? (
                           <select
                             value={orderForm.measurements[field.label] || ""}
                             onChange={(e) =>

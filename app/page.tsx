@@ -19,8 +19,29 @@ type Client = {
   email: string;
   address: string;
 };
+type OrderItem = {
+  id?: string;
+  garmentType: string;
+  quantity: number;
+  unitPrice: number;
+  liningCharge?: number;
+  additionalItemsCharge?: number;
+  measurements: Record<string, string>;
+  specialNotes: string;
+};
+type OrderFormItem = {
+  id?: string;
+  garmentType: string;
+  quantity: number;
+  unitPrice: string;
+  liningCharge?: string;
+  additionalItemsCharge?: string;
+  measurements: Record<string, string>;
+  specialNotes: string;
+};
 type BoutiqueOrder = {
   id: number;
+  items?: OrderItem[];
   dbId?: string;
   orderItemDbId?: string;
   clientId: number;
@@ -68,7 +89,18 @@ const emptyForm = {
   address: "",
 };
 
-const emptyOrderForm = {
+const emptyOrderForm: {
+  garmentType: string;
+  unit: string;
+  totalAmount: string;
+  advanceAmount: string;
+  deliveryDate: string;
+  trialDate: string;
+  paymentMode: string;
+  measurements: Record<string, string>;
+  specialNotes: string;
+  items: OrderFormItem[];
+} = {
   garmentType: "",
   unit: "Inches",
   totalAmount: "",
@@ -78,6 +110,17 @@ const emptyOrderForm = {
   paymentMode: "Cash",
   measurements: {} as Record<string, string>,
   specialNotes: "",
+  items: [
+  {
+    garmentType: "",
+    quantity: 1,
+    unitPrice: "",
+    liningCharge: "0",
+    additionalItemsCharge: "0",
+    measurements: {} as Record<string, string>,
+    specialNotes: "",
+  },
+],
 };
 
 const garmentFields: Record<string, MeasurementField[]> = {
@@ -147,7 +190,7 @@ const garmentFields: Record<string, MeasurementField[]> = {
     { label: "Back length" },
     { label: "Shoulder" },
     { label: "Arm down" },
-    { label: "Sleeves", options: ["5", "7", "9", "10", "11", "13", "15", "18", "20"] },
+    { label: "Sleeves Length" },
     { label: "Sleeves Round" },
     { label: "Neck Round" },
     { label: "Head Round" },
@@ -245,7 +288,12 @@ const garmentFields: Record<string, MeasurementField[]> = {
 };
 
 export default function Home() {
-  const [activePage, setActivePage] = useState<string>("Dashboard");
+  const [activePage, setActivePage] = useState<string>(() => {
+  if (typeof window !== "undefined") {
+    return localStorage.getItem("krisha-active-page") || "Dashboard";
+  }
+  return "Dashboard";
+});
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [clientsLoaded, setClientsLoaded] = useState(false);
@@ -262,7 +310,9 @@ export default function Home() {
   const balanceAmount =
     Number(orderForm.totalAmount || 0) - Number(orderForm.advanceAmount || 0);
 
-  
+  useEffect(() => {
+  localStorage.setItem("krisha-active-page", activePage);
+}, [activePage]);
   // Load clients from Supabase
   useEffect(() => {
     let active = true;
@@ -432,50 +482,67 @@ useEffect(() => {
       }
 
 const loadedOrders = orderRows
-        .map((order, index) => {
-          const client = clients.find(
-            (item) => item.dbId === order.client_id
-          );
+  .map((order, index) => {
+    const client = clients.find(
+      (item) => item.dbId === order.client_id
+    );
 
-          if (!client) return null;
+    if (!client) return null;
 
-          const orderItem = items.find(
-            (item) => item.order_id === order.id
-          );
+    const orderItems = items.filter(
+      (item) => item.order_id === order.id
+    );
 
-          const measurement = measurementRows.find(
-            (item) => item.order_item_id === orderItem?.id
-          );
+    const loadedItems: OrderItem[] = orderItems.map((item) => {
+      const measurement = measurementRows.find(
+        (measurement) => measurement.order_item_id === item.id
+      );
 
-          const numericId = Number(order.order_code);
+      return {
+        id: item.id,
+        garmentType: item.garment_type || "",
+        quantity: Number(item.quantity || 1),
+        unitPrice: Number(item.unit_price || 0),
+        liningCharge: Number(item.lining_charge || 0),
+        additionalItemsCharge: Number(item.additional_items_charge || 0),
+        measurements: measurement?.measurement_data || {},
+        specialNotes: item.instructions || "",
+      };
+    }); 
 
-          return {
-            id:
-              Number.isFinite(numericId) && numericId > 0
-                ? numericId
-                : Date.parse(order.created_at || "") || index + 1,
+    const firstItem = orderItems[0];
+    const firstLoadedItem = loadedItems[0];
 
-            dbId: order.id,
-            orderItemDbId: orderItem?.id,
+    const numericId = Number(order.order_code);
 
-            clientId: client.id,
-            orderDate: order.order_date || "",
-            garmentType: order.garment_type || "",
-            measurements: measurement?.measurement_data || {},
-            specialNotes:
-              order.special_notes || orderItem?.instructions || "",
-            totalAmount: Number(order.total_amount || 0),
-            advanceAmount: Number(order.advance_amount || 0),
-            balanceAmount: Number(order.balance_amount || 0),
-            deliveryDate: order.delivery_date || "",
-            trialDate: order.trial_date || "",
-            status: order.status || "Pending",
-            unit: "Inches",
-            paymentMode: order.payment_mode || "Cash",
-          };
-        })
-        .filter((order) => order !== null) as BoutiqueOrder[];
+    return {
+      id:
+        Number.isFinite(numericId) && numericId > 0
+          ? numericId
+          : Date.parse(order.created_at || "") || index + 1,
 
+      dbId: order.id,
+      orderItemDbId: firstItem?.id,
+
+      items: loadedItems,
+
+      clientId: client.id,
+      orderDate: order.order_date || "",
+      garmentType: firstLoadedItem?.garmentType || order.garment_type || "",
+      measurements: firstLoadedItem?.measurements || {},
+      specialNotes:
+        order.special_notes || firstLoadedItem?.specialNotes || "",
+      totalAmount: Number(order.total_amount || 0),
+      advanceAmount: Number(order.advance_amount || 0),
+      balanceAmount: Number(order.balance_amount || 0),
+      deliveryDate: order.delivery_date || "",
+      trialDate: order.trial_date || "",
+      status: order.status || "Pending",
+      unit: "Inches",
+      paymentMode: order.payment_mode || "Cash",
+    };
+  })
+  .filter((order) => order !== null) as BoutiqueOrder[];
       if (active) setOrders(loadedOrders);
     } catch (error) {
       console.error("Orders loading failed:", error);
@@ -890,6 +957,30 @@ function editExistingOrder(order: BoutiqueOrder) {
     paymentMode: order.paymentMode || "Cash",
     measurements: { ...order.measurements },
     specialNotes: order.specialNotes || "",
+
+    items:
+      order.items && order.items.length > 0
+        ? order.items.map((item) => ({
+            id: item.id,
+            garmentType: item.garmentType,
+            quantity: item.quantity || 1,
+            unitPrice: String(item.unitPrice || 0),
+            liningCharge: String(item.liningCharge || 0),
+additionalItemsCharge: String(item.additionalItemsCharge || 0),
+            measurements: { ...item.measurements },
+            specialNotes: item.specialNotes || "",
+          }))
+        : [
+            {
+              garmentType: order.garmentType,
+              quantity: 1,
+              unitPrice: String(order.totalAmount),
+              liningCharge: "0",
+              additionalItemsCharge: "0", 
+              measurements: { ...order.measurements },
+              specialNotes: order.specialNotes || "",
+            },
+          ],
   });
 
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -907,17 +998,48 @@ async function saveOrder() {
     return;
   }
 
-  if (!orderForm.garmentType) {
-    alert("Please select a garment type.");
+  const formItems = orderForm.items || [];
+
+  if (formItems.length === 0) {
+    alert("Please add at least one garment.");
     return;
   }
 
-  if (!orderForm.totalAmount || Number(orderForm.totalAmount) < 0) {
-    alert("Please enter a valid total amount.");
+  if (formItems.some((item) => !item.garmentType)) {
+    alert("Please select garment type for all items.");
     return;
   }
 
-  if (Number(orderForm.advanceAmount || 0) > Number(orderForm.totalAmount)) {
+  if (
+    formItems.some(
+      (item) =>
+        Number(item.quantity) < 1 ||
+        Number(item.unitPrice) < 0 ||
+        item.unitPrice === ""
+    )
+  ) {
+    alert("Please enter valid quantity and rate for all garments.");
+    return;
+  }
+const calculatedTotal = formItems.reduce(
+  (sum: number, item: OrderFormItem) => {
+    const garmentAmount =
+      Number(item.quantity) * Number(item.unitPrice);
+
+    const liningCharge = Number(item.liningCharge || 0);
+    const additionalItemsCharge = Number(
+      item.additionalItemsCharge || 0
+    );
+
+    return sum + garmentAmount + liningCharge + additionalItemsCharge;
+  },
+  0
+);
+
+  const initialAdvance = Number(orderForm.advanceAmount || 0);
+  const calculatedBalance = calculatedTotal - initialAdvance;
+
+  if (initialAdvance > calculatedTotal) {
     alert("Advance amount cannot exceed total amount.");
     return;
   }
@@ -935,6 +1057,7 @@ async function saveOrder() {
     }
 
     const orderId = Date.now();
+    const firstItem = formItems[0];
 
     // 1. Save main order
     const { data: savedOrder, error: orderError } = await supabase
@@ -944,11 +1067,13 @@ async function saveOrder() {
         client_id: selectedClient.dbId,
         order_code: String(orderId),
         order_date: new Date().toISOString().slice(0, 10),
-        garment_type: orderForm.garmentType,
+        garment_type: formItems
+          .map((item) => item.garmentType)
+          .join(", "),
         special_notes: orderForm.specialNotes,
-        total_amount: Number(orderForm.totalAmount),
-        advance_amount: Number(orderForm.advanceAmount || 0),
-        balance_amount: balanceAmount,
+        total_amount: calculatedTotal,
+        advance_amount: initialAdvance,
+        balance_amount: calculatedBalance,
         delivery_date: orderForm.deliveryDate || null,
         trial_date: orderForm.trialDate || null,
         status: "Pending",
@@ -960,80 +1085,98 @@ async function saveOrder() {
     if (orderError) throw orderError;
 
     createdOrderId = savedOrder.id;
+
     // 2. Save initial advance payment
-const initialAdvance = Number(orderForm.advanceAmount || 0);
-
-if (initialAdvance > 0) {
-  const { error: paymentError } = await supabase
-    .from("payments")
-    .insert({
-      user_id: user.id,
-      order_id: savedOrder.id,
-      amount: initialAdvance,
-      payment_mode: orderForm.paymentMode,
-      payment_date: savedOrder.order_date,
-      notes: "Initial advance",
-    });
-
-  if (paymentError) throw paymentError;
-}
-
-    // 3. Save garment item
-    const { data: savedItem, error: itemError } = await supabase
-      .from("order_items")
-      .insert({
-        user_id: user.id,
-        order_id: savedOrder.id,
-        item_name: orderForm.garmentType,
-        garment_type: orderForm.garmentType,
-        quantity: 1,
-        instructions: orderForm.specialNotes,
-        unit_price: Number(orderForm.totalAmount),
-        delivery_date: orderForm.deliveryDate || null,
-        trial_date: orderForm.trialDate || null,
-        status: "Pending",
-      })
-      .select()
-      .single();
-
-    if (itemError) throw itemError;
-
-    // 4. Save measurements
-    const measurementData = Object.fromEntries(
-      Object.entries(orderForm.measurements).filter(
-        ([, value]) => value.trim() !== ""
-      )
-    );
-
-    if (Object.keys(measurementData).length > 0) {
-      const { error: measurementError } = await supabase
-        .from("measurements")
+    if (initialAdvance > 0) {
+      const { error: paymentError } = await supabase
+        .from("payments")
         .insert({
           user_id: user.id,
-          client_id: selectedClient.dbId,
-          order_item_id: savedItem.id,
-          measurement_data: measurementData,
-          notes: orderForm.specialNotes,
+          order_id: savedOrder.id,
+          amount: initialAdvance,
+          payment_mode: orderForm.paymentMode,
+          payment_date: savedOrder.order_date,
+          notes: "Initial advance",
         });
 
-      if (measurementError) throw measurementError;
+      if (paymentError) throw paymentError;
     }
 
-    // 5. Update website state after successful save
+    // 3. Save every garment and its measurements
+    const savedItems: OrderItem[] = [];
+
+    for (const item of formItems) {
+      const itemNotes = item.specialNotes || orderForm.specialNotes;
+
+      const { data: savedItem, error: itemError } = await supabase
+        .from("order_items")
+        .insert({
+          user_id: user.id,
+          order_id: savedOrder.id,
+          item_name: item.garmentType,
+          garment_type: item.garmentType,
+          quantity: Number(item.quantity),
+          instructions: itemNotes,
+          unit_price: Number(item.unitPrice),
+          lining_charge: Number(item.liningCharge || 0),
+          additional_items_charge: Number(item.additionalItemsCharge || 0),
+          delivery_date: orderForm.deliveryDate || null,
+          trial_date: orderForm.trialDate || null,
+          status: "Pending",
+        })
+        .select()
+        .single();
+
+      if (itemError) throw itemError;
+
+      const measurementData = Object.fromEntries(
+        Object.entries(item.measurements).filter(
+          ([, value]) => value.trim() !== ""
+        )
+      );
+
+      if (Object.keys(measurementData).length > 0) {
+        const { error: measurementError } = await supabase
+          .from("measurements")
+          .insert({
+            user_id: user.id,
+            client_id: selectedClient.dbId,
+            order_item_id: savedItem.id,
+            measurement_data: measurementData,
+            notes: itemNotes,
+          });
+
+        if (measurementError) throw measurementError;
+      }
+
+      savedItems.push({
+        id: savedItem.id,
+        garmentType: item.garmentType,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice),
+        liningCharge: Number(item.liningCharge || 0),
+        additionalItemsCharge: Number(item.additionalItemsCharge || 0),
+        measurements: { ...item.measurements },
+        specialNotes: itemNotes,
+      });
+    }
+
+    // 4. Update website state
     const newOrder: BoutiqueOrder = {
       id: orderId,
       dbId: savedOrder.id,
-      orderItemDbId: savedItem.id,
+      orderItemDbId: savedItems[0]?.id,
+      items: savedItems,
       clientId: selectedClient.id,
       orderDate: savedOrder.order_date,
-      garmentType: orderForm.garmentType,
+      garmentType: firstItem.garmentType,
       unit: orderForm.unit,
       paymentMode: orderForm.paymentMode,
-      measurements: { ...orderForm.measurements },
+      measurements: { ...firstItem.measurements },
       specialNotes: orderForm.specialNotes,
-      totalAmount: Number(orderForm.totalAmount),
-      advanceAmount: Number(orderForm.advanceAmount || 0),
-      balanceAmount,
+      totalAmount: calculatedTotal,
+      advanceAmount: initialAdvance,
+      balanceAmount: calculatedBalance,
       deliveryDate: orderForm.deliveryDate,
       trialDate: orderForm.trialDate,
       status: "Pending",
@@ -1042,7 +1185,7 @@ if (initialAdvance > 0) {
     setOrders((current) => [...current, newOrder]);
     setOrderForm(emptyOrderForm);
 
-    alert("Order and measurements saved successfully!");
+    alert("Order and all garments saved successfully!");
   } catch (error: any) {
     console.error("Order save failed:", error);
 
@@ -1077,34 +1220,48 @@ if (initialAdvance > 0) {
     (order) => order.status !== "Completed" && order.status !== "Delivered"
   ).length;
 
-  const totalRevenue = orders.reduce(
-    (sum, order) => sum + order.totalAmount,
-    0
-  );
-  async function saveEditedOrder() {
+async function saveEditedOrder() {
   if (!selectedClient || editingOrderId === null) return;
 
   const existingOrder = orders.find(
     (order) => order.id === editingOrderId
   );
 
-  if (!existingOrder?.dbId || !existingOrder.orderItemDbId) {
+  if (!existingOrder?.dbId) {
     alert("Order database details not found. Please reload and try again.");
     return;
   }
 
-  const total = Number(orderForm.totalAmount);
+  const formItems = orderForm.items || [];
+
+  if (
+    formItems.length === 0 ||
+    formItems.some((item) => !item.garmentType)
+  ) {
+    alert("Please add at least one garment and select its type.");
+    return;
+  }
+
+  if (
+    formItems.some(
+      (item) =>
+        Number(item.quantity) < 1 ||
+        item.unitPrice === "" ||
+        !Number.isFinite(Number(item.unitPrice)) ||
+        Number(item.unitPrice) < 0
+    )
+  ) {
+    alert("Please enter valid quantity and rate for all garments.");
+    return;
+  }
+
+  const total = formItems.reduce(
+    (sum, item) =>
+      sum + Number(item.quantity) * Number(item.unitPrice),
+    0
+  );
+
   const advance = Number(orderForm.advanceAmount || 0);
-
-  if (!orderForm.garmentType) {
-    alert("Please select a garment type.");
-    return;
-  }
-
-  if (!orderForm.totalAmount || !Number.isFinite(total) || total < 0) {
-    alert("Please enter a valid total amount.");
-    return;
-  }
 
   if (!Number.isFinite(advance) || advance < 0 || advance > total) {
     alert("Please enter a valid advance amount.");
@@ -1121,7 +1278,7 @@ if (initialAdvance > 0) {
       throw new Error("Please login again.");
     }
 
-    // Get existing payment records
+    // 1. Get existing payment records
     const { data: paymentRows, error: paymentFetchError } =
       await supabase
         .from("payments")
@@ -1132,11 +1289,15 @@ if (initialAdvance > 0) {
     if (paymentFetchError) throw paymentFetchError;
 
     const initialPayments = (paymentRows || []).filter(
-      (payment) => payment.notes === "Initial advance"
+      (payment) =>
+        payment.notes?.toLowerCase() === "initial advance"
     );
 
     const additionalPaid = (paymentRows || [])
-      .filter((payment) => payment.notes !== "Initial advance")
+      .filter(
+        (payment) =>
+          payment.notes?.toLowerCase() !== "initial advance"
+      )
       .reduce(
         (sum, payment) => sum + Number(payment.amount || 0),
         0
@@ -1149,17 +1310,29 @@ if (initialAdvance > 0) {
       return;
     }
 
-    const measurementData = Object.fromEntries(
-      Object.entries(orderForm.measurements).filter(
-        ([, value]) => value.trim() !== ""
-      )
+    // 2. Get existing garment items from database
+    const { data: existingItems, error: existingItemsError } =
+      await supabase
+        .from("order_items")
+        .select("id")
+        .eq("order_id", existingOrder.dbId)
+        .eq("user_id", user.id);
+
+    if (existingItemsError) throw existingItemsError;
+
+    const existingItemIds = (existingItems || []).map(
+      (item) => item.id
     );
 
-    // 1. Update existing order
+    const savedItems: OrderItem[] = [];
+
+    // 3. Update order details
     const { error: orderError } = await supabase
       .from("orders")
       .update({
-        garment_type: orderForm.garmentType,
+        garment_type: formItems
+          .map((item) => item.garmentType)
+          .join(", "),
         special_notes: orderForm.specialNotes,
         total_amount: total,
         advance_amount: advance,
@@ -1173,58 +1346,137 @@ if (initialAdvance > 0) {
 
     if (orderError) throw orderError;
 
-    // 2. Update existing garment item
-    const { error: itemError } = await supabase
-      .from("order_items")
-      .update({
-        item_name: orderForm.garmentType,
-        garment_type: orderForm.garmentType,
-        instructions: orderForm.specialNotes,
-        unit_price: total,
-        delivery_date: orderForm.deliveryDate || null,
-        trial_date: orderForm.trialDate || null,
-      })
-      .eq("id", existingOrder.orderItemDbId)
-      .eq("user_id", user.id);
+    // 4. Save each garment and its measurements
+    for (const item of formItems) {
+      const itemNotes = item.specialNotes || "";
 
-    if (itemError) throw itemError;
+      let savedItemId: string;
 
-    // 3. Update existing measurements
-    const { data: existingMeasurements, error: measurementFetchError } =
-      await supabase
-        .from("measurements")
-        .select("id")
-        .eq("order_item_id", existingOrder.orderItemDbId)
-        .eq("user_id", user.id);
+      const itemData = {
+  item_name: item.garmentType,
+  garment_type: item.garmentType,
+  quantity: Number(item.quantity),
+  instructions: itemNotes,
+  unit_price: Number(item.unitPrice),
+  lining_charge: Number(item.liningCharge || 0),
+  additional_items_charge: Number(item.additionalItemsCharge || 0),
+  delivery_date: orderForm.deliveryDate || null,
+  trial_date: orderForm.trialDate || null,
+};
 
-    if (measurementFetchError) throw measurementFetchError;
+      if (item.id && existingItemIds.includes(item.id)) {
+        // Update existing garment
+        const { error: updateItemError } = await supabase
+          .from("order_items")
+          .update(itemData)
+          .eq("id", item.id)
+          .eq("order_id", existingOrder.dbId)
+          .eq("user_id", user.id);
 
-    if (existingMeasurements && existingMeasurements.length > 0) {
-      const { error: measurementError } = await supabase
-        .from("measurements")
-        .update({
-          measurement_data: measurementData,
-          notes: orderForm.specialNotes,
-        })
-        .eq("id", existingMeasurements[0].id)
-        .eq("user_id", user.id);
+        if (updateItemError) throw updateItemError;
 
-      if (measurementError) throw measurementError;
-    } else if (Object.keys(measurementData).length > 0) {
-      const { error: measurementError } = await supabase
-        .from("measurements")
-        .insert({
-          user_id: user.id,
-          client_id: selectedClient.dbId,
-          order_item_id: existingOrder.orderItemDbId,
-          measurement_data: measurementData,
-          notes: orderForm.specialNotes,
-        });
+        savedItemId = item.id;
+      } else {
+        // Insert new garment
+        const { data: newItem, error: insertItemError } =
+          await supabase
+            .from("order_items")
+            .insert({
+              ...itemData,
+              user_id: user.id,
+              order_id: existingOrder.dbId,
+              status: "Pending",
+            })
+            .select()
+            .single();
 
-      if (measurementError) throw measurementError;
+        if (insertItemError) throw insertItemError;
+
+        savedItemId = newItem.id;
+      }
+
+      // Save measurements for this garment
+      const measurementData = Object.fromEntries(
+        Object.entries(item.measurements || {}).filter(
+          ([, value]) => value.trim() !== ""
+        )
+      );
+
+      const { data: measurementRows, error: measurementFetchError } =
+        await supabase
+          .from("measurements")
+          .select("id")
+          .eq("order_item_id", savedItemId)
+          .eq("user_id", user.id);
+
+      if (measurementFetchError) throw measurementFetchError;
+
+      if (measurementRows && measurementRows.length > 0) {
+        const { error: measurementUpdateError } = await supabase
+          .from("measurements")
+          .update({
+            measurement_data: measurementData,
+            notes: itemNotes,
+          })
+          .eq("id", measurementRows[0].id)
+          .eq("user_id", user.id);
+
+        if (measurementUpdateError) throw measurementUpdateError;
+      } else if (Object.keys(measurementData).length > 0) {
+        const { error: measurementInsertError } = await supabase
+          .from("measurements")
+          .insert({
+            user_id: user.id,
+            client_id: selectedClient.dbId,
+            order_item_id: savedItemId,
+            measurement_data: measurementData,
+            notes: itemNotes,
+          });
+
+        if (measurementInsertError) throw measurementInsertError;
+      }
+
+      savedItems.push({
+  id: savedItemId,
+  garmentType: item.garmentType,
+  quantity: Number(item.quantity),
+  unitPrice: Number(item.unitPrice),
+  liningCharge: Number(item.liningCharge || 0),
+  additionalItemsCharge: Number(item.additionalItemsCharge || 0),
+  measurements: { ...item.measurements },
+  specialNotes: itemNotes,
+});
     }
 
-    // 4. Update the initial advance payment only
+    // 5. Delete removed garments and their measurements
+    const submittedIds = savedItems
+      .map((item) => item.id)
+      .filter((id): id is string => Boolean(id));
+
+    const removedIds = existingItemIds.filter(
+      (id) => !submittedIds.includes(id)
+    );
+
+    for (const removedId of removedIds) {
+      const { error: deleteMeasurementError } = await supabase
+        .from("measurements")
+        .delete()
+        .eq("order_item_id", removedId)
+        .eq("user_id", user.id);
+
+      if (deleteMeasurementError) throw deleteMeasurementError;
+
+      const { error: deleteItemError } = await supabase
+        .from("order_items")
+        .delete()
+        .eq("id", removedId)
+        .eq("order_id", existingOrder.dbId)
+        .eq("user_id", user.id);
+
+      if (deleteItemError) throw deleteItemError;
+    }
+
+    // 6. Update initial advance payment only
     if (initialPayments.length > 0) {
       const initialPayment = initialPayments[0];
 
@@ -1263,14 +1515,16 @@ if (initialAdvance > 0) {
       if (paymentError) throw paymentError;
     }
 
-    // 5. Update website state
+    // 7. Update website state
     setOrders((current) =>
       current.map((order) =>
         order.id === editingOrderId
           ? {
               ...order,
-              garmentType: orderForm.garmentType,
-              measurements: { ...orderForm.measurements },
+              items: savedItems,
+              orderItemDbId: savedItems[0]?.id,
+              garmentType: savedItems[0]?.garmentType || "",
+              measurements: savedItems[0]?.measurements || {},
               specialNotes: orderForm.specialNotes,
               totalAmount: total,
               advanceAmount: advance,
@@ -1287,10 +1541,12 @@ if (initialAdvance > 0) {
     setEditingOrderId(null);
     setOrderForm(emptyOrderForm);
 
-    alert("Order details and measurements updated successfully!");
+    alert("Order and all garment details updated successfully!");
   } catch (error: any) {
     console.error("Order update failed:", error);
-    alert(error?.message || "Unable to update order. Please try again.");
+    alert(
+      error?.message || "Unable to update order. Please try again."
+    );
   }
 }
 return (
@@ -1449,10 +1705,10 @@ return (
               </div>
 
               <button
-                onClick={() => setActivePage("Clients")}
+                onClick={() => setActivePage("Dashboard")}
                 className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800"
               >
-                Back to Clients
+                  Back to Dashboard
               </button>
             </div>
 
@@ -1468,276 +1724,497 @@ return (
               <p><strong>Address:</strong> {selectedClient.address || "—"}</p>
             </div>
 
-            {/* GARMENTS AND MEASUREMENTS */}
-            <div className="rounded-xl border border-purple-100 bg-white p-6 shadow-sm">
-              <h2 className="text-xl font-semibold text-purple-900">
-                Garments & Measurements
-              </h2>
+      {/* GARMENTS AND MEASUREMENTS */}
+<div className="rounded-xl border border-purple-100 bg-white p-6 shadow-sm">
+  <h2 className="text-xl font-semibold text-purple-900">
+    Garments & Measurements
+  </h2>
 
-              {/* GARMENT SELECTION */}
-              <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Garment Type
-                  </label>
+  <div className="mt-5">
+    <label className="mb-2 block font-medium">Measurement Unit</label>
+    <select
+      value={orderForm.unit}
+      onChange={(e) =>
+        setOrderForm({ ...orderForm, unit: e.target.value })
+      }
+      className="w-full rounded-lg border border-purple-200 p-3 md:w-1/2"
+    >
+      <option value="Inches">Inches</option>
+      <option value="CM">CM</option>
+    </select>
+  </div>
 
+  {orderForm.items.map((item, index) => (
+    <div
+      key={item.id || index}
+      className="mt-6 rounded-xl border border-purple-200 bg-purple-50/40 p-5"
+    >
+      <div className="mb-4 flex items-center justify-between">
+        <h3 className="font-semibold text-purple-900">
+          Item {index + 1}
+        </h3>
+
+        {orderForm.items.length > 1 && (
+          <button
+            type="button"
+            onClick={() => {
+              const updatedItems = orderForm.items.filter(
+                (_, i) => i !== index
+              );
+
+              const total = updatedItems.reduce(
+  (sum, current) =>
+    sum +
+    Number(current.quantity || 1) *
+      Number(current.unitPrice || 0) +
+    Number(current.liningCharge || 0) +
+    Number(current.additionalItemsCharge || 0),
+  0
+);
+
+              setOrderForm({
+                ...orderForm,
+                items: updatedItems,
+                garmentType: updatedItems[0]?.garmentType || "",
+                measurements: updatedItems[0]?.measurements || {},
+                totalAmount: String(total),
+              });
+            }}
+            className="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700"
+          >
+            Remove Item
+          </button>
+        )}
+      </div>
+
+      <label className="mb-2 block font-medium">Garment Type</label>
+      <select
+        value={item.garmentType}
+        onChange={(e) => {
+          const updatedItems = orderForm.items.map((current, i) =>
+            i === index
+              ? {
+                  ...current,
+                  garmentType: e.target.value,
+                  measurements: {},
+                }
+              : current
+          );
+
+          setOrderForm({
+            ...orderForm,
+            items: updatedItems,
+            garmentType: updatedItems[0]?.garmentType || "",
+            measurements: updatedItems[0]?.measurements || {},
+          });
+        }}
+        className="w-full rounded-lg border border-purple-200 p-3"
+      >
+        <option value="">Select Garment</option>
+        {Object.keys(garmentFields).map((garment) => (
+          <option key={garment} value={garment}>
+            {garment}
+          </option>
+        ))}
+      </select>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div>
+          <label className="mb-2 block font-medium">Quantity</label>
+          <input
+            type="number"
+            min="1"
+            value={item.quantity}
+            onChange={(e) => {
+              const updatedItems = orderForm.items.map((current, i) =>
+                i === index
+                  ? { ...current, quantity: Number(e.target.value) }
+                  : current
+              );
+
+              const total = updatedItems.reduce(
+                (sum, current) =>
+                  sum +
+                  Number(current.quantity || 1) *
+                    Number(current.unitPrice || 0),
+                0
+              );
+
+              setOrderForm({
+                ...orderForm,
+                items: updatedItems,
+                totalAmount: String(total),
+              });
+            }}
+            className="w-full rounded-lg border border-purple-200 p-3"
+          />
+        </div>
+
+        <div>
+          <label className="mb-2 block font-medium">Rate (₹)</label>
+          <input
+            type="number"
+            min="0"
+            value={item.unitPrice}
+            onChange={(e) => {
+              const updatedItems = orderForm.items.map((current, i) =>
+                i === index
+                  ? { ...current, unitPrice: e.target.value }
+                  : current
+              );
+const total = updatedItems.reduce(
+  (sum, current) =>
+    sum +
+    Number(current.quantity || 1) *
+      Number(current.unitPrice || 0) +
+    Number(current.liningCharge || 0) +
+    Number(current.additionalItemsCharge || 0),
+  0
+);
+              setOrderForm({
+                ...orderForm,
+                items: updatedItems,
+                totalAmount: String(total),
+              });
+            }}
+            placeholder="Enter rate"
+            className="w-full rounded-lg border border-purple-200 p-3"
+          />
+        </div>
+      </div>
+
+      <p className="mt-3 text-right font-semibold text-purple-900">
+  Item Total: ₹
+  {(
+    Number(item.quantity || 1) *
+      Number(item.unitPrice || 0) +
+    Number(item.liningCharge || 0) +
+    Number(item.additionalItemsCharge || 0)
+  ).toFixed(2)}
+</p>
+
+      {item.garmentType && (
+        <div className="mt-6 border-t border-purple-200 pt-5">
+          <h4 className="mb-4 font-semibold text-purple-900">
+            {item.garmentType} Measurements ({orderForm.unit})
+          </h4>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {garmentFields[item.garmentType]?.map((field) => (
+              <div key={field.label}>
+                <label className="mb-2 block text-sm font-medium text-gray-700">
+                  {field.label}
+                </label>
+
+                {field.options && field.label !== "Sleeves length" ? (
                   <select
-                    value={orderForm.garmentType}
-                    onChange={(e) =>
+                    value={item.measurements[field.label] || ""}
+                    onChange={(e) => {
+                      const updatedItems = orderForm.items.map(
+                        (current, i) =>
+                          i === index
+                            ? {
+                                ...current,
+                                measurements: {
+                                  ...current.measurements,
+                                  [field.label]: e.target.value,
+                                },
+                              }
+                            : current
+                      );
+
                       setOrderForm({
                         ...orderForm,
-                        garmentType: e.target.value,
-                        measurements: {},
-                      })
-                    }
+                        items: updatedItems,
+                        measurements:
+                          index === 0
+                            ? updatedItems[0].measurements
+                            : orderForm.measurements,
+                      });
+                    }}
                     className="w-full rounded-lg border border-purple-200 p-3"
                   >
-                    <option value="">Select Garment</option>
-
-                    {Object.keys(garmentFields).map((garment) => (
-                      <option key={garment} value={garment}>
-                        {garment}
+                    <option value="">Select {field.label}</option>
+                    {field.options.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
                       </option>
                     ))}
                   </select>
-                </div>
-
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Measurement Unit
-                  </label>
-
-                  <select
-                    value={orderForm.unit}
-                    onChange={(e) =>
-                      setOrderForm({
-                        ...orderForm,
-                        unit: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-purple-200 p-3"
-                  >
-                    <option value="Inches">Inches</option>
-                    <option value="CM">CM</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* DYNAMIC MEASUREMENT FIELDS */}
-              {orderForm.garmentType && (
-                <div className="mt-7 border-t border-purple-100 pt-6">
-                  <h3 className="mb-4 text-lg font-semibold text-purple-900">
-                    {orderForm.garmentType} Measurements ({orderForm.unit})
-                  </h3>
-
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    {garmentFields[orderForm.garmentType]?.map((field) => (
-                      <div key={field.label}>
-                        <label className="mb-2 block text-sm font-medium text-gray-700">
-                          {field.label}
-                        </label>
-
-                         {field.options && field.label !== "Sleeves length" ? (
-                          <select
-                            value={orderForm.measurements[field.label] || ""}
-                            onChange={(e) =>
-                              setOrderForm({
-                                ...orderForm,
+                ) : (
+                  <input
+                    type="text"
+                    value={item.measurements[field.label] || ""}
+                    onChange={(e) => {
+                      const updatedItems = orderForm.items.map(
+                        (current, i) =>
+                          i === index
+                            ? {
+                                ...current,
                                 measurements: {
-                                  ...orderForm.measurements,
+                                  ...current.measurements,
                                   [field.label]: e.target.value,
                                 },
-                              })
-                            }
-                            className="w-full rounded-lg border border-purple-200 p-3"
-                          >
-                            <option value="">Select {field.label}</option>
+                              }
+                            : current
+                      );
 
-                            {field.options.map((option) => (
-                              <option key={option} value={option}>
-                                {option}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            type="text"
-                            value={orderForm.measurements[field.label] || ""}
-                            onChange={(e) =>
-                              setOrderForm({
-                                ...orderForm,
-                                measurements: {
-                                  ...orderForm.measurements,
-                                  [field.label]: e.target.value,
-                                },
-                              })
-                            }
-                            placeholder={`Enter ${field.label}`}
-                            className="w-full rounded-lg border border-purple-200 p-3"
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* ORDER PAYMENT AND DELIVERY DETAILS */}
-              <div className="mt-7 grid grid-cols-1 gap-5 border-t border-purple-100 pt-6 md:grid-cols-2">
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Total Amount Charged (₹)
-                  </label>
-
-                  <input
-                    type="number"
-                    min="0"
-                    value={orderForm.totalAmount}
-                    onChange={(e) =>
                       setOrderForm({
                         ...orderForm,
-                        totalAmount: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-purple-200 p-3"
-                    placeholder="Enter total amount"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Advance Amount (₹)
-                  </label>
-
-                  <input
-                    type="number"
-                    min="0"
-                    value={orderForm.advanceAmount}
-                    onChange={(e) =>
-                      setOrderForm({
-                        ...orderForm,
-                        advanceAmount: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-purple-200 p-3"
-                    placeholder="Enter advance"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Balance Amount (₹)
-                  </label>
-
-                  <input
-                    type="number"
-                    value={balanceAmount}
-                    readOnly
-                    className="w-full rounded-lg border border-purple-200 bg-purple-50 p-3"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Payment Mode
-                  </label>
-
-                  <select
-                    value={orderForm.paymentMode}
-                    onChange={(e) =>
-                      setOrderForm({
-                        ...orderForm,
-                        paymentMode: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-purple-200 p-3"
-                  >
-                    <option value="Cash">Cash</option>
-                    <option value="UPI">UPI</option>
-                    <option value="GPay">GPay</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Delivery Date
-                  </label>
-
-                  <input
-                    type="date"
-                    value={orderForm.deliveryDate}
-                    onChange={(e) =>
-                      setOrderForm({
-                        ...orderForm,
-                        deliveryDate: e.target.value,
-                      })
-                    }
+                        items: updatedItems,
+                        measurements:
+                          index === 0
+                            ? updatedItems[0].measurements
+                            : orderForm.measurements,
+                      });
+                    }}
+                    placeholder={`Enter ${field.label}`}
                     className="w-full rounded-lg border border-purple-200 p-3"
                   />
-                </div>
-
-                <div>
-                  <label className="mb-2 block font-medium">
-                    Trial Date
-                  </label>
-
-                  <input
-                    type="date"
-                    value={orderForm.trialDate}
-                    onChange={(e) =>
-                      setOrderForm({
-                        ...orderForm,
-                        trialDate: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-purple-200 p-3"
-                  />
-                </div>
+                )}
               </div>
+            ))}
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+  {["Dress", "Crop Tops", "Pant / Salwar", "Blouse", "Lehenga"].includes(
+    item.garmentType
+  ) && (
+    <div>
+      <label className="mb-2 block font-medium">Lining Charge (₹)</label>
+      <input
+        type="number"
+        min="0"
+        value={item.liningCharge ?? "0"}
+     onChange={(e) => {
+  const updatedItems = orderForm.items.map((current, i) =>
+    i === index
+      ? { ...current, liningCharge: e.target.value }
+      : current
+  );
 
- 
-{/* SPECIAL NOTES */}
-<div className="mt-5">
-  <label className="mb-2 block font-medium">
-    Special Notes / Stitching Instructions
-  </label>
+  const total = updatedItems.reduce(
+    (sum, current) =>
+      sum +
+      Number(current.quantity || 1) *
+        Number(current.unitPrice || 0) +
+      Number(current.liningCharge || 0) +
+      Number(current.additionalItemsCharge || 0),
+    0
+  );
 
-  <textarea
-    value={orderForm.specialNotes}
-    onChange={(e) =>
-      setOrderForm({
-        ...orderForm,
-        specialNotes: e.target.value,
-      })
-    }
-    rows={3}
-    placeholder="Enter extra instructions..."
-    className="w-full rounded-lg border border-purple-200 p-3"
-  />
-</div>
-
-{/* SAVE / UPDATE ORDER BUTTON */}
-<div className="mt-8 flex flex-wrap justify-end gap-3 border-t border-purple-100 pt-6">
-  {editingOrderId !== null && (
-    <button
-      type="button"
-      onClick={cancelOrderEdit}
-      className="rounded-lg border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-100"
-    >
-      Cancel Edit
-    </button>
+  setOrderForm({
+    ...orderForm,
+    items: updatedItems,
+    totalAmount: String(total),
+  });
+}}
+        placeholder="Enter Lining Charge"
+        className="w-full rounded-lg border border-purple-200 p-3"
+      />
+    </div>
   )}
 
-  <button
-    type="button"
-    onClick={editingOrderId !== null ? saveEditedOrder : saveOrder}
-    className="rounded-lg bg-purple-700 px-8 py-3 font-semibold text-white hover:bg-purple-800"
-  >
-    {editingOrderId !== null ? "Save Changes" : "Save Order"}
-  </button>
-</div>
+  <div>
+    <label className="mb-2 block font-medium">
+      Additional Items Charge (₹)
+    </label>
+    <input
+      type="number"
+      min="0"
+      value={item.additionalItemsCharge ?? "0"}
+    onChange={(e) => {
+  const updatedItems = orderForm.items.map((current, i) =>
+    i === index
+      ? { ...current, additionalItemsCharge: e.target.value }
+      : current
+  );
 
-</div> {/* GARMENTS CARD CLOSED */}
+  const total = updatedItems.reduce(
+    (sum, current) =>
+      sum +
+      Number(current.quantity || 1) *
+        Number(current.unitPrice || 0) +
+      Number(current.liningCharge || 0) +
+      Number(current.additionalItemsCharge || 0),
+    0
+  );
+
+  setOrderForm({
+    ...orderForm,
+    items: updatedItems,
+    totalAmount: String(total),
+  });
+}}
+      placeholder="Enter Additional Items Charge"
+      className="w-full rounded-lg border border-purple-200 p-3"
+    />
+  </div>
+</div>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-5">
+        <label className="mb-2 block font-medium">
+          Item Stitching Instructions
+        </label>
+        <textarea
+          value={item.specialNotes}
+          onChange={(e) => {
+            const updatedItems = orderForm.items.map((current, i) =>
+              i === index
+                ? { ...current, specialNotes: e.target.value }
+                : current
+            );
+
+            setOrderForm({
+              ...orderForm,
+              items: updatedItems,
+            });
+          }}
+          rows={2}
+          className="w-full rounded-lg border border-purple-200 p-3"
+          placeholder="Instructions for this garment..."
+        />
+      </div>
+    </div>
+  ))}
+
+<button
+  type="button"
+  onClick={() =>
+    setOrderForm({
+      ...orderForm,
+      items: [
+        ...orderForm.items,
+        {
+          garmentType: "",
+          quantity: 1,
+          unitPrice: "",
+          liningCharge: "0",
+          additionalItemsCharge: "0",
+          measurements: {},
+          specialNotes: "",
+        },
+      ],
+    })
+  }
+  className="mt-5 rounded-lg border border-purple-600 px-5 py-3 font-semibold text-purple-700 hover:bg-purple-50"
+>
+  + Add Another Item
+</button>
+
+  {/* ORDER PAYMENT AND DELIVERY DETAILS */}
+  <div className="mt-7 grid grid-cols-1 gap-5 border-t border-purple-100 pt-6 md:grid-cols-2">
+    <div>
+      <label className="mb-2 block font-medium">Total Amount (₹)</label>
+      <input
+        type="number"
+        value={orderForm.totalAmount}
+        readOnly
+        className="w-full rounded-lg border border-purple-200 bg-purple-50 p-3"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block font-medium">Advance Amount (₹)</label>
+      <input
+        type="number"
+        min="0"
+        value={orderForm.advanceAmount}
+        onChange={(e) =>
+          setOrderForm({ ...orderForm, advanceAmount: e.target.value })
+        }
+        className="w-full rounded-lg border border-purple-200 p-3"
+        placeholder="Enter advance"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block font-medium">Balance Amount (₹)</label>
+      <input
+        type="number"
+        value={balanceAmount}
+        readOnly
+        className="w-full rounded-lg border border-purple-200 bg-purple-50 p-3"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block font-medium">Payment Mode</label>
+      <select
+        value={orderForm.paymentMode}
+        onChange={(e) =>
+          setOrderForm({ ...orderForm, paymentMode: e.target.value })
+        }
+        className="w-full rounded-lg border border-purple-200 p-3"
+      >
+        <option value="Cash">Cash</option>
+        <option value="UPI">UPI</option>
+        <option value="GPay">GPay</option>
+      </select>
+    </div>
+
+    <div>
+      <label className="mb-2 block font-medium">Delivery Date</label>
+      <input
+        type="date"
+        value={orderForm.deliveryDate}
+        onChange={(e) =>
+          setOrderForm({ ...orderForm, deliveryDate: e.target.value })
+        }
+        className="w-full rounded-lg border border-purple-200 p-3"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block font-medium">Trial Date</label>
+      <input
+        type="date"
+        value={orderForm.trialDate}
+        onChange={(e) =>
+          setOrderForm({ ...orderForm, trialDate: e.target.value })
+        }
+        className="w-full rounded-lg border border-purple-200 p-3"
+      />
+    </div>
+  </div>
+
+  <div className="mt-5">
+    <label className="mb-2 block font-medium">
+      Order Special Notes
+    </label>
+    <textarea
+      value={orderForm.specialNotes}
+      onChange={(e) =>
+        setOrderForm({ ...orderForm, specialNotes: e.target.value })
+      }
+      rows={3}
+      placeholder="Enter order-level instructions..."
+      className="w-full rounded-lg border border-purple-200 p-3"
+    />
+  </div>
+
+  {/* SAVE / UPDATE ORDER BUTTON */}
+  <div className="mt-8 flex flex-wrap justify-end gap-3 border-t border-purple-100 pt-6">
+    {editingOrderId !== null && (
+      <button
+        type="button"
+        onClick={cancelOrderEdit}
+        className="rounded-lg border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-100"
+      >
+        Cancel Edit
+      </button>
+    )}
+
+    <button
+      type="button"
+      onClick={editingOrderId !== null ? saveEditedOrder : saveOrder}
+      className="rounded-lg bg-purple-700 px-8 py-3 font-semibold text-white hover:bg-purple-800"
+    >
+      {editingOrderId !== null ? "Save Changes" : "Save Order"}
+    </button>
+  </div>
+</div>     
 
 {/* PREVIOUS ORDERS */}
 <div className="rounded-xl border border-purple-100 bg-white p-6 shadow-sm">
@@ -1750,52 +2227,106 @@ return (
       No previous orders found.
     </p>
   ) : (
-    <div className="mt-3 space-y-3">
-      {clientOrders.map((order) => (
-        <div
-          key={order.id}
-          className="rounded-lg bg-purple-50 p-4"
-        >
-          <p><strong>Order ID:</strong> {order.id}</p>
-          <p><strong>Garment:</strong> {order.garmentType}</p>
-          <p><strong>Date:</strong> {order.orderDate}</p>
-          <p><strong>Amount:</strong> ₹{order.totalAmount}</p>
-          <p><strong>Advance:</strong> ₹{order.advanceAmount}</p>
-          <p><strong>Balance:</strong> ₹{order.balanceAmount}</p>
-          <p><strong>Delivery:</strong> {order.deliveryDate || "Not set"}</p>
-          <p><strong>Trial:</strong> {order.trialDate || "Not set"}</p>
-          <p><strong>Status:</strong> {order.status}</p>
-          <p><strong>Notes:</strong> {order.specialNotes || "—"}</p>
+    <div className="mt-3 space-y-4">
+      {clientOrders.map((order) => {
+        const orderItems =
+          order.items && order.items.length > 0
+            ? order.items
+            : [
+                {
+                  garmentType: order.garmentType,
+                  quantity: 1,
+                  unitPrice: order.totalAmount,
+                  measurements: order.measurements || {},
+                  specialNotes: order.specialNotes || "",
+                },
+              ];
 
-          <div className="mt-2">
-            <strong>Measurements:</strong>
+        return (
+          <div
+            key={order.id}
+            className="rounded-lg bg-purple-50 p-4"
+          >
+            <p><strong>Order ID:</strong> {order.id}</p>
+            <p><strong>Date:</strong> {order.orderDate}</p>
+            <p><strong>Amount:</strong> ₹{order.totalAmount}</p>
+            <p><strong>Advance:</strong> ₹{order.advanceAmount}</p>
+            <p><strong>Balance:</strong> ₹{order.balanceAmount}</p>
+            <p><strong>Delivery:</strong> {order.deliveryDate || "Not set"}</p>
+            <p><strong>Trial:</strong> {order.trialDate || "Not set"}</p>
+            <p><strong>Status:</strong> {order.status}</p>
 
-            <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
-              {Object.entries(order.measurements)
-                .filter(([, value]) => value)
-                .map(([label, value]) => (
-                  <p
-                    key={label}
-                    className="text-sm text-gray-700"
-                  >
-                    {label}: {value} {order.unit}
+            <div className="mt-4 space-y-3">
+              <h3 className="font-semibold text-purple-900">
+                Garment Details
+              </h3>
+
+              {orderItems.map((item, index) => (
+                <div
+                  key={item.id || index}
+                  className="rounded-lg border border-purple-200 bg-white p-3"
+                >
+                  <p className="font-semibold text-purple-900">
+                    {index + 1}. {item.garmentType}
                   </p>
-                ))}
+
+                  <p className="text-sm text-gray-700">
+                    Quantity: {item.quantity}
+                  </p>
+
+                  <p className="text-sm text-gray-700">
+                    Rate: ₹{item.unitPrice}
+                  </p>
+
+                  <p className="text-sm font-semibold text-gray-800">
+                    Item Total: ₹{item.quantity * item.unitPrice}
+                  </p>
+
+                  {item.specialNotes && (
+                    <p className="mt-2 text-sm text-gray-700">
+                      <strong>Stitching Notes:</strong> {item.specialNotes}
+                    </p>
+                  )}
+
+                  <div className="mt-2">
+                    <strong className="text-sm">Measurements:</strong>
+
+                    <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      {Object.entries(item.measurements || {})
+                        .filter(([, value]) => value)
+                        .map(([label, value]) => (
+                          <p
+                            key={label}
+                            className="text-sm text-gray-700"
+                          >
+                            {label}: {value} {order.unit}
+                          </p>
+                        ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {order.specialNotes && (
+              <p className="mt-3 text-sm text-gray-700">
+                <strong>Order Notes:</strong> {order.specialNotes}
+              </p>
+            )}
+
+            {/* EDIT BUTTON */}
+            <div className="mt-4 border-t border-purple-200 pt-3">
+              <button
+                type="button"
+                onClick={() => editExistingOrder(order)}
+                className="rounded-lg bg-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-800"
+              >
+                ✎ Edit Garment & Measurements
+              </button>
             </div>
           </div>
-
-          {/* EDIT BUTTON */}
-          <div className="mt-4 border-t border-purple-200 pt-3">
-            <button
-              type="button"
-              onClick={() => editExistingOrder(order)}
-              className="rounded-lg bg-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-800"
-            >
-              ✎ Edit Garment & Measurements
-            </button>
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   )}
 </div>
@@ -1807,7 +2338,13 @@ return (
         {/* CLIENTS */}
         {activePage === "Clients" && (
           <section className="w-full min-w-0 rounded-2xl border border-[#EDE3EF] bg-white p-4 shadow-sm sm:p-5 md:p-7">
-            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+<div className="mb-6 flex flex-col gap-4">
+  <button
+  onClick={() => setActivePage("Dashboard")}
+  className="mb-5 rounded-lg bg-purple-100 px-4 py-2 text-purple-800 hover:bg-purple-200"
+>
+  ← Back to Dashboard
+</button>
               <div>
                 <h3 className="text-xl font-bold">Clients Management</h3>
                 <p className="mt-1 text-sm text-[#927E9D]">
@@ -2044,67 +2581,111 @@ return (
         
  {/* TASKS & STITCHING */}
 {activePage === "Tasks & Stitching" && (
-  <TasksStitching
-    clients={clients}
-    orders={orders}
-    onUpdateStatus={async (orderId, status) => {
-      const existingOrder = orders.find(
-        (order) => order.id === orderId
-      );
+  <div>
+    <div className="mb-5">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
 
-      if (!existingOrder?.dbId) {
-        alert("Order database details not found.");
-        return;
-      }
-
-      try {
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (authError || !user) {
-          throw new Error("Please login again.");
-        }
-
-        const { error } = await supabase
-          .from("orders")
-          .update({ status })
-          .eq("id", existingOrder.dbId)
-          .eq("user_id", user.id);
-
-        if (error) throw error;
-
-        setOrders((current) =>
-          current.map((order) =>
-            order.id === orderId
-              ? { ...order, status }
-              : order
-          )
+    <TasksStitching
+      clients={clients}
+      orders={orders}
+      onUpdateStatus={async (orderId, status) => {
+        const existingOrder = orders.find(
+          (order) => order.id === orderId
         );
 
-        alert("Order status updated successfully!");
-      } catch (error: any) {
-        console.error("Status update failed:", error);
-        alert(error?.message || "Unable to update status.");
-      }
-    }}
-  />
+        if (!existingOrder?.dbId) {
+          alert("Order database details not found.");
+          return;
+        }
+
+        try {
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
+
+          if (authError || !user) {
+            throw new Error("Please login again.");
+          }
+
+          const { error } = await supabase
+            .from("orders")
+            .update({ status })
+            .eq("id", existingOrder.dbId)
+            .eq("user_id", user.id);
+
+          if (error) throw error;
+
+          setOrders((current) =>
+            current.map((order) =>
+              order.id === orderId
+                ? { ...order, status }
+                : order
+            )
+          );
+
+          alert("Order status updated successfully!");
+        } catch (error: any) {
+          console.error("Status update failed:", error);
+          alert(error?.message || "Unable to update status.");
+        }
+      }}
+    />
+  </div>
 )}
 {/* PAYMENTS */}
 {activePage === "Payments" && (
-  <Payments
-    clients={clients}
-    orders={orders}
-  />
+  <div>
+    <div className="mb-5">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
+
+    <Payments
+      clients={clients}
+      orders={orders}
+    />
+  </div>
 )}
 {/* DESIGN GALLERY */}
 {activePage === "Design Gallery" && (
-  <DesignGallery clients={clients} orders={orders} />
+  <div>
+    <div className="mb-5 flex justify-start">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
+
+    <DesignGallery clients={clients} orders={orders} />
+  </div>
 )}
 {/* STITCHING GALLERY - CUSTOMER SHOWCASE */}
 {activePage === "Stitching Gallery" && (
-  <StitchingGallery mode="showcase" />
+  <div>
+    <div className="mb-5">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
+
+    <StitchingGallery mode="showcase" />
+  </div>
 )}
 
 {/* SETTINGS - STITCHING GALLERY MANAGEMENT */}
@@ -2113,14 +2694,47 @@ return (
 )}
 {/* INVOICE */}
 {activePage === "Invoices" && (
-  <Invoice clients={clients} orders={orders} />
+  <div>
+    <div className="mb-5">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
+
+    <Invoice clients={clients} orders={orders} />
+  </div>
 )}
 {activePage === "Orders" && (
-  <Orders clients={clients} orders={orders} />
+  <div>
+    <div className="mb-5">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
+
+    <Orders clients={clients} orders={orders} />
+  </div>
 )}
- {/* REPORTS */}
+{/* REPORTS */}
 {activePage === "Reports" && (
-  <Reports clients={clients} orders={orders} />
+  <div>
+    <div className="mb-5">
+      <button
+        onClick={() => setActivePage("Dashboard")}
+        className="rounded-lg bg-purple-100 px-4 py-2 text-purple-800 transition hover:bg-purple-200"
+      >
+        ← Back to Dashboard
+      </button>
+    </div>
+
+    <Reports clients={clients} orders={orders} />
+  </div>
 )}   
 {/* OTHER MODULES */}
 {activePage !== "Dashboard" &&

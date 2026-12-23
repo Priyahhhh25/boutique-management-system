@@ -11,6 +11,16 @@ type Client = {
   address: string;
 };
 
+type InvoiceItem = {
+  id?: string;
+  garmentType: string;
+  quantity: number;
+  unitPrice: number;
+  liningCharge?: number;
+  additionalItemsCharge?: number;
+  measurements: Record<string, string>;
+  specialNotes: string;
+};
 type BoutiqueOrder = {
   id: number;
   clientId: number;
@@ -26,6 +36,7 @@ type BoutiqueOrder = {
   status: string;
   unit: string;
   paymentMode: string;
+  items?: InvoiceItem[];
 };
 
 type PaymentRecord = {
@@ -69,18 +80,42 @@ export default function Invoice({ clients, orders }: Props) {
   const selectedOrder = orders.find(
     (order) => String(order.id) === selectedOrderId
   );
-useEffect(() => {
-  if (selectedOrderId && selectedOrder) {
-    invoiceRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  }
-}, [selectedOrderId]);
+
+  useEffect(() => {
+    if (selectedOrderId && selectedOrder) {
+      invoiceRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+  }, [selectedOrderId, selectedOrder]);
+
   const selectedClient = selectedOrder
     ? clients.find((client) => client.id === selectedOrder.clientId)
     : undefined;
 
+  // New multiple-item orders + old single-item order support
+  const invoiceItems: InvoiceItem[] = selectedOrder
+    ? selectedOrder.items && selectedOrder.items.length > 0
+      ? selectedOrder.items
+      : [
+          {
+            garmentType: selectedOrder.garmentType,
+            quantity: 1,
+            unitPrice: selectedOrder.totalAmount,
+            measurements: selectedOrder.measurements || {},
+            specialNotes: "",
+          },
+        ]
+    : [];
+const invoiceGrandTotal = invoiceItems.reduce(
+  (sum, item) =>
+    sum +
+    Number(item.quantity || 1) * Number(item.unitPrice || 0) +
+    Number(item.liningCharge || 0) +
+    Number(item.additionalItemsCharge || 0),
+  0
+);
   const additionalPayments = selectedOrder
     ? payments.filter(
         (payment) =>
@@ -90,7 +125,7 @@ useEffect(() => {
     : [];
 
   const additionalPaid = additionalPayments.reduce(
-    (sum, payment) => sum + payment.amount,
+    (sum, payment) => sum + Number(payment.amount || 0),
     0
   );
 
@@ -98,9 +133,9 @@ useEffect(() => {
     ? selectedOrder.advanceAmount + additionalPaid
     : 0;
 
-  const balance = selectedOrder
-    ? Math.max(0, selectedOrder.totalAmount - totalPaid)
-    : 0;
+ const balance = selectedOrder
+  ? Math.max(0, invoiceGrandTotal - totalPaid)
+  : 0;
 
   const filteredOrders = orders.filter((order) => {
     const client = clients.find((item) => item.id === order.clientId);
@@ -211,6 +246,11 @@ useEffect(() => {
                 (item) => item.id === order.clientId
               );
 
+              const garmentNames =
+                order.items && order.items.length > 0
+                  ? order.items.map((item) => item.garmentType).join(", ")
+                  : order.garmentType;
+
               return (
                 <button
                   type="button"
@@ -228,8 +268,8 @@ useEffect(() => {
                   <p className="mt-1 break-words text-sm">
                     {client?.name || "Unknown Client"}
                   </p>
-                  <p className="text-xs text-gray-500">
-                    {order.garmentType}
+                  <p className="mt-1 break-words text-xs text-gray-500">
+                    {garmentNames}
                   </p>
                   <p className="mt-2 text-sm font-semibold">
                     {money(order.totalAmount)}
@@ -273,7 +313,7 @@ useEffect(() => {
             <div className="border-b border-[#e8d9e9] bg-gradient-to-r from-[#fffafd] to-[#f8f0fa] px-5 py-6 sm:px-8 sm:py-8">
               <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
                 <div className="flex min-w-0 items-center gap-4">
-                 <div className="flex h-24 w-24 shrink-0 items-center justify-center sm:h-28 sm:w-28">
+                  <div className="flex h-24 w-24 shrink-0 items-center justify-center sm:h-28 sm:w-28">
                     <img
                       src="/krisha-logo.webp"
                       alt="Krisha Boutique Logo"
@@ -291,10 +331,11 @@ useEffect(() => {
                     <div className="mt-3 h-1 w-14 rounded-full bg-[#b68ac4]" />
                   </div>
                 </div>
+
                 <div className="flex items-center gap-2 text-sm font-semibold text-[#493765] sm:text-base">
-  <span className="text-lg text-[#704080]">☎</span>
-  <span>Contact Number: +91 9666826222</span>
-</div>
+                  <span className="text-lg text-[#704080]">☎</span>
+                  <span>Contact Number: +91 9666826222</span>
+                </div>
               </div>
             </div>
 
@@ -329,19 +370,19 @@ useEffect(() => {
                   </p>
                   <div className="space-y-3 text-sm">
                     <div className="flex justify-between gap-3">
-                      <span className="text-gray-500">Garment</span>
+                      <span className="shrink-0 text-gray-500">Order ID</span>
                       <strong className="text-right text-[#493765]">
-                        {selectedOrder.garmentType}
+                        #{selectedOrder.id}
                       </strong>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <span className="text-gray-500">Trial Date</span>
+                      <span className="shrink-0 text-gray-500">Trial Date</span>
                       <strong className="text-right">
                         {selectedOrder.trialDate || "-"}
                       </strong>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <span className="text-gray-500">Delivery Date</span>
+                      <span className="shrink-0 text-gray-500">Delivery Date</span>
                       <strong className="text-right">
                         {selectedOrder.deliveryDate || "-"}
                       </strong>
@@ -350,54 +391,96 @@ useEffect(() => {
                 </section>
               </div>
 
-              {/* ITEM TABLE */}
-              <section className="mt-7 sm:mt-9">
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
-                  Order Summary
-                </h3>
+        {/* MULTIPLE GARMENT ITEMS */}
+<section className="mt-7 sm:mt-9">
+  <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+    Order Summary
+  </h3>
 
-                <div className="overflow-hidden rounded-xl border border-[#eaddec]">
-                  <table className="w-full border-collapse text-left text-xs sm:text-sm">
-                    <thead>
-                      <tr className="bg-[#493765] text-white">
-                        <th className="p-3 font-semibold sm:p-4">
-                          Description
-                        </th>
-                        <th className="p-3 text-right font-semibold sm:p-4">
-                          Amount
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="bg-white">
-                        <td className="p-3 sm:p-4">
-                          <p className="font-semibold text-[#493765]">
-                            {selectedOrder.garmentType}
-                          </p>
-                          <p className="mt-1 text-xs text-gray-500">
-                            Tailoring / Stitching Service
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap p-3 text-right font-semibold text-[#493765] sm:p-4">
-                          {money(selectedOrder.totalAmount)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+  <div className="overflow-x-auto rounded-xl border border-[#eaddec]">
+    <table className="w-full min-w-[700px] border-collapse text-left text-xs sm:text-sm">
+      <thead>
+        <tr className="bg-[#493765] text-white">
+          <th className="p-3 font-semibold sm:p-4">Description</th>
+          <th className="p-3 text-center font-semibold sm:p-4">Qty</th>
+          <th className="p-3 text-right font-semibold sm:p-4">Rate</th>
+          <th className="p-3 text-right font-semibold sm:p-4">Lining Charge</th>
+          <th className="p-3 text-right font-semibold sm:p-4">Additional Items</th>
+          <th className="p-3 text-right font-semibold sm:p-4">Item Total</th>
+        </tr>
+      </thead>
 
-              {/* SPECIAL NOTES */}
-              {selectedOrder.specialNotes && (
-                <section className="mt-6 rounded-xl border border-[#eee3ef] bg-[#fdfafd] p-4">
-                  <h3 className="mb-2 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
-                    Special Instructions
-                  </h3>
-                  <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">
-                    {selectedOrder.specialNotes}
+      <tbody>
+        {invoiceItems.map((item, index) => {
+          const garmentAmount =
+            Number(item.quantity || 1) * Number(item.unitPrice || 0);
+
+          const liningCharge = Number(item.liningCharge || 0);
+          const additionalItemsCharge = Number(item.additionalItemsCharge || 0);
+
+          const itemAmount =
+            garmentAmount + liningCharge + additionalItemsCharge;
+
+          return (
+            <tr
+              key={item.id || index}
+              className="border-t border-[#eaddec] bg-white"
+            >
+              <td className="p-3 sm:p-4">
+                <p className="font-semibold text-[#493765]">
+                  {item.garmentType}
+                </p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Tailoring / Stitching Service
+                </p>
+                {item.specialNotes && (
+                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-gray-500">
+                    Note: {item.specialNotes}
                   </p>
-                </section>
-              )}
+                )}
+              </td>
+
+              <td className="p-3 text-center text-gray-700 sm:p-4">
+                {item.quantity || 1}
+              </td>
+
+              <td className="whitespace-nowrap p-3 text-right text-gray-700 sm:p-4">
+                {money(Number(item.unitPrice || 0))}
+              </td>
+
+              <td className="whitespace-nowrap p-3 text-right text-gray-700 sm:p-4">
+                {money(liningCharge)}
+              </td>
+
+              <td className="whitespace-nowrap p-3 text-right text-gray-700 sm:p-4">
+                {money(additionalItemsCharge)}
+              </td>
+
+              <td className="whitespace-nowrap p-3 text-right font-semibold text-[#493765] sm:p-4">
+                {money(itemAmount)}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+
+      <tfoot>
+        <tr className="border-t-2 border-[#eaddec] bg-[#f8f0fa]">
+          <td
+            colSpan={5}
+            className="p-3 text-right font-bold text-[#493765] sm:p-4"
+          >
+            Grand Total
+          </td>
+          <td className="whitespace-nowrap p-3 text-right font-bold text-[#493765] sm:p-4">
+            {money(invoiceGrandTotal)}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+            
 
               {/* PAYMENT SUMMARY */}
               <section className="payment-summary mt-7 flex justify-end sm:mt-9">
@@ -406,7 +489,7 @@ useEffect(() => {
                     <div className="flex justify-between gap-3 text-sm">
                       <span className="text-gray-600">Total Amount</span>
                       <strong className="whitespace-nowrap text-[#493765]">
-                        {money(selectedOrder.totalAmount)}
+                        {money(invoiceGrandTotal)}
                       </strong>
                     </div>
 
@@ -463,6 +546,7 @@ useEffect(() => {
                           <th className="p-2 text-right sm:p-3">Amount</th>
                         </tr>
                       </thead>
+
                       <tbody>
                         {selectedOrder.advanceAmount > 0 && (
                           <tr className="border-t border-[#eaddec]">

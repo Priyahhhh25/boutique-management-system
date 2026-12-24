@@ -41,6 +41,7 @@ type OrderFormItem = {
 };
 type BoutiqueOrder = {
   id: number;
+  orderCode: string;
   items?: OrderItem[];
   dbId?: string;
   orderItemDbId?: string;
@@ -521,6 +522,7 @@ const loadedOrders = orderRows
           ? numericId
           : Date.parse(order.created_at || "") || index + 1,
 
+      orderCode: order.order_code || "",
       dbId: order.id,
       orderItemDbId: firstItem?.id,
 
@@ -1056,7 +1058,12 @@ const calculatedTotal = formItems.reduce(
       throw new Error("Please login again.");
     }
 
-    const orderId = Date.now();
+  const { data: generatedOrderCode, error: codeError } =
+  await supabase.rpc("generate_krisha_order_code");
+
+if (codeError) throw codeError;
+
+const orderId = generatedOrderCode;
     const firstItem = formItems[0];
 
     // 1. Save main order
@@ -1164,6 +1171,7 @@ const calculatedTotal = formItems.reduce(
     // 4. Update website state
     const newOrder: BoutiqueOrder = {
       id: orderId,
+       orderCode: generatedOrderCode,
       dbId: savedOrder.id,
       orderItemDbId: savedItems[0]?.id,
       items: savedItems,
@@ -2247,8 +2255,13 @@ const total = updatedItems.reduce(
             key={order.id}
             className="rounded-lg bg-purple-50 p-4"
           >
-            <p><strong>Order ID:</strong> {order.id}</p>
-            <p><strong>Date:</strong> {order.orderDate}</p>
+            <p><strong>Order ID:</strong> {order.orderCode}</p>
+            <p>
+  <strong>Date:</strong>{" "}
+  {order.orderDate
+    ? String(order.orderDate).slice(0, 10).split("-").reverse().join("-")
+    : ""}
+</p>
             <p><strong>Amount:</strong> ₹{order.totalAmount}</p>
             <p><strong>Advance:</strong> ₹{order.advanceAmount}</p>
             <p><strong>Balance:</strong> ₹{order.balanceAmount}</p>

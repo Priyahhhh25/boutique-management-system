@@ -326,7 +326,7 @@ const invoiceGrandTotal = invoiceItems.reduce(
                       By Pavani
                     </p>
                     <p className="mt-1 max-w-xs text-xs leading-5 text-gray-600 sm:text-sm">
-                      Boutique Tailoring & Designer Wear
+                        Fashion Designer
                     </p>
                     <div className="mt-3 h-1 w-14 rounded-full bg-[#b68ac4]" />
                   </div>
@@ -334,7 +334,7 @@ const invoiceGrandTotal = invoiceItems.reduce(
 
                 <div className="flex items-center gap-2 text-sm font-semibold text-[#493765] sm:text-base">
                   <span className="text-lg text-[#704080]">☎</span>
-                  <span>Contact Number: +91 9666826222</span>
+                  <span>Cell: +91 9666826222</span>
                 </div>
               </div>
             </div>

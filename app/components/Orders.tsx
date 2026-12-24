@@ -13,6 +13,7 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+   orderCode?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -44,8 +45,7 @@ export default function Orders({ clients, orders }: Props) {
       );
 
       const searchText =
-        `${order.id} ${order.garmentType} ${client?.name || ""} ${client?.phone || ""}`.toLowerCase();
-
+        `${order.orderCode || order.id} ${order.id} ${order.garmentType} ${client?.name || ""} ${client?.phone || ""}`.toLowerCase();
       const matchesSearch = searchText.includes(search.toLowerCase());
       const matchesStatus =
         statusFilter === "All" || order.status === statusFilter;
@@ -56,7 +56,11 @@ export default function Orders({ clients, orders }: Props) {
 
   const money = (amount: number) =>
     `₹${Number(amount || 0).toLocaleString("en-IN")}`;
+  const formatDate = (date: string) => {
+  if (!date) return "-";
 
+  return date.slice(0, 10).split("-").reverse().join("-");
+};
   const statusStyle = (status: string) => {
     switch (status) {
       case "Completed":
@@ -163,7 +167,7 @@ export default function Orders({ clients, orders }: Props) {
 
               return (
                 <tr key={order.id} className="border-t border-[#F2EAF3]">
-                  <td className="px-4 py-4 font-semibold">#{order.id}</td>
+            <td className="px-4 py-4 font-semibold">#{order.orderCode || order.id}</td>
                   <td className="px-4 py-4">
                     <p className="font-medium">{client?.name || "Unknown"}</p>
                     <p className="text-xs text-[#927E9D]">
@@ -171,8 +175,8 @@ export default function Orders({ clients, orders }: Props) {
                     </p>
                   </td>
                   <td className="px-4 py-4">{order.garmentType}</td>
-                  <td className="px-4 py-4">{order.orderDate || "-"}</td>
-                  <td className="px-4 py-4">{order.deliveryDate || "-"}</td>
+                  <td className="px-4 py-4">{formatDate(order.orderDate)}</td>
+                  <td className="px-4 py-4">{formatDate(order.deliveryDate)}</td>
                   <td className="px-4 py-4">{money(order.totalAmount)}</td>
                   <td className="px-4 py-4">{money(order.advanceAmount)}</td>
                   <td className="px-4 py-4">{money(order.balanceAmount)}</td>
@@ -211,7 +215,9 @@ export default function Orders({ clients, orders }: Props) {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs text-[#927E9D]">Order ID</p>
-                  <h3 className="font-bold text-[#49305A]">#{order.id}</h3>
+                <h3 className="font-bold text-[#49305A]">
+  #{order.orderCode || order.id}
+</h3>
                 </div>
 
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(order.status)}`}>
@@ -234,11 +240,11 @@ export default function Orders({ clients, orders }: Props) {
               <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <p className="text-[#927E9D]">Order Date</p>
-                  <p className="mt-1 font-medium">{order.orderDate || "-"}</p>
+                  <p className="mt-1 font-medium">{formatDate(order.orderDate)}</p>
                 </div>
                 <div>
                   <p className="text-[#927E9D]">Delivery Date</p>
-                  <p className="mt-1 font-medium">{order.deliveryDate || "-"}</p>
+                  <p className="mt-1 font-medium">{formatDate(order.deliveryDate)}</p>
                 </div>
                 <div>
                   <p className="text-[#927E9D]">Total Amount</p>

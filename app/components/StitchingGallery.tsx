@@ -30,6 +30,8 @@ const categories = [
   "Pant / Salwar",
   "Blouse",
   "Lehenga",
+   "Bow",
+  "Scrunchies",
 ];
 
 export default function StitchingGallery({ mode }: Props) {

@@ -13,6 +13,7 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+  orderCode?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -407,7 +408,7 @@ export default function Reports({ clients, orders }: Props) {
                     <div className="mb-3 flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs text-gray-500">Order ID</p>
-                        <p className="font-bold">#{order.id}</p>
+                       <p className="font-bold">{order.orderCode || order.id}</p>
                       </div>
                       <span className="max-w-[55%] rounded-full bg-[#f8f0fa] px-3 py-1 text-center text-xs font-semibold text-[#704080]">
                         {order.status}
@@ -460,7 +461,7 @@ export default function Reports({ clients, orders }: Props) {
                         className="border-b border-[#f1eaf2]"
                       >
                         <td className="px-3 py-4 font-semibold">
-                          #{order.id}
+                         {order.orderCode || order.id}
                         </td>
                         <td className="px-3 py-4">
                           {client?.name || "Unknown"}

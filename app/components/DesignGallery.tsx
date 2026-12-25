@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 
 type Client = {
   id: number;
+  clientCode?: string;
   name: string;
   phone: string;
   email: string;
@@ -13,6 +14,7 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+  orderCode?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -128,6 +130,17 @@ function fileToDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+function formatDate(value: string) {
+  if (!value) return "-";
+
+  const parts = value.slice(0, 10).split("-");
+
+  if (parts.length !== 3) return value;
+
+  const [year, month, day] = parts;
+
+  return `${day}/${month}/${year}`;
+}
 export async function deletePhotosForClient(clientId: number): Promise<void> {
   const db = await openPhotoDB();
 
@@ -218,7 +231,9 @@ export default function DesignGallery({
   const selectedOrder = clientOrders.find(
     (order) => String(order.id) === selectedOrderId
   );
-
+const selectedClient = clients.find(
+  (client) => String(client.id) === selectedClientId
+);
   const orderPhotos = photos.filter(
     (photo) =>
       String(photo.clientId) === selectedClientId &&
@@ -395,7 +410,7 @@ export default function DesignGallery({
 
               {clients.map((client) => (
                 <option key={client.id} value={client.id}>
-                  {client.name} — ID: {client.id}
+                {client.name} — ID: {client.clientCode || client.id}
                 </option>
               ))}
             </select>
@@ -418,7 +433,7 @@ export default function DesignGallery({
 
               {clientOrders.map((order) => (
                 <option key={order.id} value={order.id}>
-                  Order #{order.id} — {order.garmentType} — {order.orderDate}
+              Order #{order.orderCode || order.id} — {order.garmentType} — {formatDate(order.orderDate)}
                 </option>
               ))}
             </select>
@@ -426,20 +441,20 @@ export default function DesignGallery({
         </div>
 
         {selectedOrder && (
-          <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl bg-purple-50 p-4 text-sm sm:grid-cols-2">
-            <p>
-              <strong>Client ID:</strong> {selectedOrder.clientId}
-            </p>
-            <p>
-              <strong>Order ID:</strong> {selectedOrder.id}
-            </p>
-            <p>
-              <strong>Garment:</strong> {selectedOrder.garmentType}
-            </p>
-            <p>
-              <strong>Order Date:</strong> {selectedOrder.orderDate}
-            </p>
-          </div>
+  <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl bg-purple-50 p-4 text-sm sm:grid-cols-2">
+  <p>
+    <strong>Client ID:</strong> {selectedClient?.clientCode || "-"}
+  </p>
+  <p>
+    <strong>Order ID:</strong> {selectedOrder.orderCode || "-"}
+  </p>
+  <p>
+    <strong>Garment:</strong> {selectedOrder.garmentType}
+  </p>
+  <p>
+<strong>Order Date:</strong> {formatDate(selectedOrder.orderDate)}
+  </p>
+</div>
         )}
       </div>
 

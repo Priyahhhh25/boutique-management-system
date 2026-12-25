@@ -13,9 +13,10 @@ type Client = {
   address: string;
 };
 
-type BoutiqueOrder = {
+  type BoutiqueOrder = {
   id: number;
   dbId?: string;
+  orderCode?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -385,7 +386,7 @@ const selectedPayments: PaymentRecord[] = selectedOrder
                         {getClientName(order.clientId)}
                       </p>
                       <p className="mt-1 break-words text-xs text-[#927E9D]">
-                        Order ID: {order.id} · {order.garmentType}
+                      Order ID: {order.orderCode || order.id} · {order.garmentType}
                       </p>
                     </div>
 
@@ -437,8 +438,7 @@ const selectedPayments: PaymentRecord[] = selectedOrder
           <div>
             <h3 className="text-lg font-bold">Payment Details</h3>
             <p className="mt-1 break-words text-sm text-[#927E9D]">
-              {getClientName(selectedOrder.clientId)} · Order ID: {selectedOrder.id}
-            </p>
+{getClientName(selectedOrder.clientId)} · Order ID: {selectedOrder.orderCode || selectedOrder.id}            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">

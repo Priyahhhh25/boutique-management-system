@@ -14,6 +14,7 @@ import StitchingGallery from "./components/StitchingGallery";
 type Client = {
   id: number;
   dbId?: string;
+  clientCode?: string;
   name: string;
   phone: string;
   email: string;
@@ -378,17 +379,17 @@ export default function Home() {
             .order("created_at", { ascending: true });
 
         if (fetchError) throw fetchError;
-
-        const formattedClients: Client[] = (clientsData || []).map(
-          (client, index) => ({
-            id: Number(client.client_code) || index + 1,
-            dbId: client.id,
-            name: client.name,
-            phone: client.phone,
-            email: client.email || "",
-            address: client.address || "",
-          })
-        );
+const formattedClients: Client[] = (clientsData || []).map(
+  (client, index) => ({
+    id: Number(client.client_code) || index + 1,
+    dbId: client.id,
+    clientCode: client.client_code || "",
+    name: client.name,
+    phone: client.phone,
+    email: client.email || "",
+    address: client.address || "",
+  })
+);
 
         if (active) setClients(formattedClients);
       } catch (error) {
@@ -643,35 +644,41 @@ async function handleSubmit(e: FormEvent<HTMLFormElement>) {
       alert("Client updated successfully!");
     } else {
       const newId = Date.now();
+const {
+  data: generatedClientCode,
+  error: codeError,
+} = await supabase.rpc("generate_krisha_client_code");
 
-      const { data, error } = await supabase
-        .from("clients")
-        .insert({
-          user_id: user.id,
-          client_code: String(newId),
-          name: form.name,
-          phone: form.phone,
-          email: form.email,
-          address: form.address,
-        })
-        .select()
-        .single();
+if (codeError) throw codeError;
+
+const { data, error } = await supabase
+  .from("clients")
+  .insert({
+    user_id: user.id,
+    client_code: generatedClientCode,
+    name: form.name,
+    phone: form.phone,
+    email: form.email,
+    address: form.address,
+  })
+  .select()
+  .single();
 
       if (error) throw error;
+setClients((current) => [
+  ...current,
+  {
+    id: newId,
+    dbId: data.id,
+    clientCode: data.client_code,
+    name: data.name,
+    phone: data.phone,
+    email: data.email || "",
+    address: data.address || "",
+  },
+]);
 
-      setClients((current) => [
-        ...current,
-        {
-          id: newId,
-          dbId: data.id,
-          name: data.name,
-          phone: data.phone,
-          email: data.email || "",
-          address: data.address || "",
-        },
-      ]);
-
-      alert("Client saved successfully!");
+alert("Client saved successfully!");
     }
 
     setShowForm(false);
@@ -1212,11 +1219,11 @@ const orderId = generatedOrderCode;
     alert(error?.message || "Order could not be saved.");
   }
 }
-  const filteredClients = clients.filter((client) =>
-    `${client.id} ${client.name} ${client.phone} ${client.email}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+const filteredClients = clients.filter((client) =>
+  `${client.id} ${client.clientCode || ""} ${client.name} ${client.phone} ${client.email}`
+    .toLowerCase()
+    .includes(search.toLowerCase())
+);
 
   const clientOrders = selectedClient
     ? orders.filter((order) => order.clientId === selectedClient.id)
@@ -1708,7 +1715,7 @@ return (
                   Client Details
                 </h1>
                 <p className="text-gray-500">
-                  Client ID: {selectedClient.id}
+        Client ID: {selectedClient.clientCode || "-"}
                 </p>
               </div>
 
@@ -2466,8 +2473,8 @@ const total = updatedItems.reduce(
                   <div className="mb-3 flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs text-[#927E9D]">
-                        Client ID: {client.id}
-                      </p>
+  Client ID: {client.clientCode || "-"}
+</p>
                       <button
                         onClick={() => openClientDetails(client)}
                         className="mt-1 break-words text-left font-semibold text-purple-700 hover:underline"
@@ -2540,7 +2547,9 @@ const total = updatedItems.reduce(
                       key={client.id}
                       className="border-b border-[#F2EAF3] last:border-0"
                     >
-                      <td className="px-3 py-4 text-xs">{client.id}</td>
+                     <td className="px-3 py-4 text-xs font-medium">
+  {client.clientCode || "-"}
+</td>
 
                       <td className="px-3 py-4 font-semibold">
                         <button

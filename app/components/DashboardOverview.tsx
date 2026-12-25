@@ -11,6 +11,7 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+    orderCode?: string
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -207,7 +208,7 @@ export default function DashboardOverview({
                     {getClientName(order.clientId)}
                   </p>
                   <p className="break-words text-sm text-[#927E9D]">
-                    {order.garmentType} · Order #{order.id}
+                    {order.garmentType} · Order #{order.orderCode || order.id}
                   </p>
                 </div>
 
@@ -276,7 +277,7 @@ export default function DashboardOverview({
               <div className="mb-3 flex items-start justify-between gap-2">
                 <div>
                   <p className="text-xs text-[#927E9D]">Order ID</p>
-                  <p className="font-bold">#{order.id}</p>
+                  <p className="font-bold">#{order.orderCode || order.id}</p>
                 </div>
 
                 <span
@@ -339,9 +340,9 @@ export default function DashboardOverview({
                   key={order.id}
                   className="border-b border-[#F2EAF3] last:border-0"
                 >
-                  <td className="px-3 py-4 font-semibold">
-                    {order.id}
-                  </td>
+               <td className="px-3 py-4 font-semibold">
+  {order.orderCode || order.id}
+</td>
 
                   <td className="px-3 py-4">
                     {getClientName(order.clientId)}

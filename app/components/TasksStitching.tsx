@@ -13,6 +13,7 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+  orderCode?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -33,7 +34,17 @@ type Props = {
   orders: BoutiqueOrder[];
   onUpdateStatus: (orderId: number, status: string) => void;
 };
+function formatDate(value: string) {
+  if (!value) return "—";
 
+  const parts = value.slice(0, 10).split("-");
+
+  if (parts.length !== 3) return value;
+
+  const [year, month, day] = parts;
+
+  return `${day}/${month}/${year}`;
+}
 const statuses = [
   "Pending",
   "Cutting",
@@ -54,7 +65,7 @@ export default function TasksStitching({
 
   const filteredOrders = useMemo(() => {
     return [...orders]
-      .reverse()
+
       .filter((order) => {
         const client = clients.find((c) => c.id === order.clientId);
 
@@ -168,7 +179,7 @@ export default function TasksStitching({
                 <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <p className="text-xs text-gray-500">
-                      Order ID: {order.id}
+                      Order ID: {order.orderCode || order.id}
                     </p>
 
                     <h4 className="mt-1 break-words text-base font-bold text-purple-950 sm:text-lg">
@@ -213,17 +224,17 @@ export default function TasksStitching({
                 {/* ORDER INFORMATION */}
                 <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg bg-purple-50 p-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                   <p>
-                    <strong>Order Date:</strong> {order.orderDate || "—"}
+                   <strong>Order Date:</strong> {formatDate(order.orderDate)}
                   </p>
 
                   <p>
                     <strong>Trial Date:</strong>{" "}
-                    {order.trialDate || "Not set"}
+                    {order.trialDate ? formatDate(order.trialDate) : "Not set"}
                   </p>
 
                   <p>
                     <strong>Delivery Date:</strong>{" "}
-                    {order.deliveryDate || "Not set"}
+                   {order.deliveryDate ? formatDate(order.deliveryDate) : "Not set"}
                   </p>
 
                   <p>

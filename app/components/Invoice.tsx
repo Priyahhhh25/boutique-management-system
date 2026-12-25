@@ -23,6 +23,7 @@ type InvoiceItem = {
 };
 type BoutiqueOrder = {
   id: number;
+    orderCode?: string;
   clientId: number;
   orderDate: string;
   garmentType: string;
@@ -58,6 +59,17 @@ const money = (amount: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+function formatDate(value: string) {
+  if (!value) return "-";
+
+  const parts = value.slice(0, 10).split("-");
+
+  if (parts.length !== 3) return value;
+
+  const [year, month, day] = parts;
+
+  return `${day}/${month}/${year}`;
+}
 
 export default function Invoice({ clients, orders }: Props) {
   const [selectedOrderId, setSelectedOrderId] = useState("");
@@ -263,8 +275,8 @@ const invoiceGrandTotal = invoiceItems.reduce(
                   }`}
                 >
                   <p className="font-bold text-[#493765]">
-                    Order #{order.id}
-                  </p>
+  Order #{order.orderCode || order.id}
+</p>
                   <p className="mt-1 break-words text-sm">
                     {client?.name || "Unknown Client"}
                   </p>
@@ -371,20 +383,20 @@ const invoiceGrandTotal = invoiceItems.reduce(
                   <div className="space-y-3 text-sm">
                     <div className="flex justify-between gap-3">
                       <span className="shrink-0 text-gray-500">Order ID</span>
-                      <strong className="text-right text-[#493765]">
-                        #{selectedOrder.id}
-                      </strong>
+                    <strong className="text-right text-[#493765]">
+  {selectedOrder.orderCode || selectedOrder.id}
+</strong>
                     </div>
                     <div className="flex justify-between gap-3">
                       <span className="shrink-0 text-gray-500">Trial Date</span>
                       <strong className="text-right">
-                        {selectedOrder.trialDate || "-"}
+                       {formatDate(selectedOrder.trialDate)}
                       </strong>
                     </div>
                     <div className="flex justify-between gap-3">
                       <span className="shrink-0 text-gray-500">Delivery Date</span>
                       <strong className="text-right">
-                        {selectedOrder.deliveryDate || "-"}
+                       {formatDate(selectedOrder.deliveryDate)}
                       </strong>
                     </div>
                   </div>
@@ -551,7 +563,7 @@ const invoiceGrandTotal = invoiceItems.reduce(
                         {selectedOrder.advanceAmount > 0 && (
                           <tr className="border-t border-[#eaddec]">
                             <td className="p-2 sm:p-3">
-                              {selectedOrder.orderDate || "-"}
+                             {formatDate(selectedOrder.orderDate)}
                             </td>
                             <td className="p-2 sm:p-3">Initial Advance</td>
                             <td className="p-2 sm:p-3">
@@ -569,7 +581,7 @@ const invoiceGrandTotal = invoiceItems.reduce(
                             className="border-t border-[#eaddec]"
                           >
                             <td className="p-2 sm:p-3">
-                              {payment.paymentDate}
+                            {formatDate(payment.paymentDate)}
                             </td>
                             <td className="break-words p-2 sm:p-3">
                               {payment.note || "Additional Payment"}

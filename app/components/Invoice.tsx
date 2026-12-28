@@ -347,9 +347,7 @@ ${sparkle} We'll notify you when your order is ready. Thank you for choosing Kri
 console.log("WHATSAPP MESSAGE:", message);
 console.log("ENCODED MESSAGE:", encodeURIComponent(message));
 
-const whatsappUrl = `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(
-  message
-)}`;
+const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 
       // 2. Generate PDF from the invoice billing section only.
       const { file, fileName } = await generateInvoicePDF();

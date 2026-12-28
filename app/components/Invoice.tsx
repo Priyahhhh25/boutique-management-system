@@ -244,20 +244,60 @@ ${cash} Balance Due: ${whatsappMoney(balance)}
 
 ${sparkle} We'll notify you when your order is ready. Thank you for choosing Krisha Designer Boutique!`;
 }
-  async function generateInvoicePDF() {
-    if (!invoiceRef.current) {
-      throw new Error("Invoice preview is not available.");
-    }
 
-    const canvas = await html2canvas(invoiceRef.current, {
+async function generateInvoicePDF() {
+  if (!invoiceRef.current) {
+    throw new Error("Invoice preview is not available.");
+  }
+
+  // Create a separate A4-width copy for PDF generation.
+  const original = invoiceRef.current;
+  const clone = original.cloneNode(true) as HTMLDivElement;
+
+  clone.style.width = "794px";
+  clone.style.minWidth = "794px";
+  clone.style.maxWidth = "794px";
+  clone.style.position = "fixed";
+  clone.style.left = "-10000px";
+  clone.style.top = "0";
+  clone.style.margin = "0";
+  clone.style.overflow = "visible";
+  clone.style.borderRadius = "0";
+  clone.style.boxShadow = "none";
+
+  // Make invoice tables fit the A4 width.
+  clone.querySelectorAll("table").forEach((table) => {
+    table.style.width = "100%";
+    table.style.minWidth = "0";
+    table.style.tableLayout = "fixed";
+  });
+
+  // Remove horizontal scrolling from the PDF copy.
+  clone.querySelectorAll(".overflow-x-auto").forEach((element) => {
+    (element as HTMLElement).style.overflow = "visible";
+  });
+
+  // Prevent invoice sections and rows from breaking unnecessarily.
+  clone.querySelectorAll("tr, section, footer").forEach((element) => {
+    (element as HTMLElement).style.breakInside = "avoid";
+    (element as HTMLElement).style.pageBreakInside = "avoid";
+  });
+
+  document.body.appendChild(clone);
+
+  try {
+    const canvas = await html2canvas(clone, {
       scale: 2,
       useCORS: true,
       backgroundColor: "#ffffff",
       logging: false,
+      windowWidth: 794,
+      windowHeight: Math.max(clone.scrollHeight, 1123),
+      scrollX: 0,
+      scrollY: 0,
     });
 
     const imageData = canvas.toDataURL("image/jpeg", 0.95);
-
     const pdf = new jsPDF("p", "mm", "a4");
 
     const pageWidth = pdf.internal.pageSize.getWidth();
@@ -281,7 +321,6 @@ ${sparkle} We'll notify you when your order is ready. Thank you for choosing Kri
 
     while (heightLeft > 0) {
       position = heightLeft - imageHeight;
-
       pdf.addPage();
 
       pdf.addImage(
@@ -312,7 +351,10 @@ ${sparkle} We'll notify you when your order is ready. Thank you for choosing Kri
       }),
       fileName,
     };
+  } finally {
+    clone.remove();
   }
+}
 
 
   async function sendInvoiceOnWhatsApp() {
@@ -660,123 +702,180 @@ const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
                 </section>
               </div>
 
-              {/* MULTIPLE GARMENT ITEMS */}
-              <section className="mt-7 sm:mt-9">
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
-                  Order Summary
-                </h3>
+              
+{/* MULTIPLE GARMENT ITEMS */}
+<section className="mt-7 sm:mt-9">
+  <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-[#704080]">
+    Order Summary
+  </h3>
 
-                <div className="overflow-x-auto rounded-xl border border-[#eaddec]">
-                  <table className="w-full min-w-[700px] border-collapse text-left text-xs sm:text-sm">
-                    <thead>
-                      <tr className="bg-[#493765] text-white">
-                        <th className="p-3 font-semibold sm:p-4">
-                          Description
-                        </th>
+  {/* MOBILE RESPONSIVE LAYOUT */}
+  <div className="space-y-3 sm:hidden">
+    {invoiceItems.map((item, index) => {
+      const garmentAmount =
+        Number(item.quantity || 1) * Number(item.unitPrice || 0);
 
-                        <th className="p-3 text-center font-semibold sm:p-4">
-                          Qty
-                        </th>
+      const liningCharge = Number(item.liningCharge || 0);
+      const additionalItemsCharge = Number(
+        item.additionalItemsCharge || 0
+      );
 
-                        <th className="p-3 text-right font-semibold sm:p-4">
-                          Rate
-                        </th>
+      const itemAmount =
+        garmentAmount + liningCharge + additionalItemsCharge;
 
-                        <th className="p-3 text-right font-semibold sm:p-4">
-                          Lining Charge
-                        </th>
+      return (
+        <div
+          key={item.id || index}
+          className="overflow-hidden rounded-xl border border-[#eaddec] bg-white"
+        >
+          <div className="bg-[#493765] px-4 py-3">
+            <p className="break-words font-semibold text-white">
+              {item.garmentType}
+            </p>
+            {item.specialNotes && (
+              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-white/80">
+                Note: {item.specialNotes}
+              </p>
+            )}
+          </div>
 
-                        <th className="p-3 text-right font-semibold sm:p-4">
-                          Additional Items
-                        </th>
+          <div className="space-y-2 p-4 text-sm">
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-500">Quantity</span>
+              <strong>{item.quantity || 1}</strong>
+            </div>
 
-                        <th className="p-3 text-right font-semibold sm:p-4">
-                          Item Total
-                        </th>
-                      </tr>
-                    </thead>
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-500">Rate</span>
+              <strong>{money(Number(item.unitPrice || 0))}</strong>
+            </div>
 
-                    <tbody>
-                      {invoiceItems.map((item, index) => {
-                        const garmentAmount =
-                          Number(item.quantity || 1) *
-                          Number(item.unitPrice || 0);
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-500">Lining Charge</span>
+              <strong>{money(liningCharge)}</strong>
+            </div>
 
-                        const liningCharge = Number(
-                          item.liningCharge || 0
-                        );
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-500">Additional Items</span>
+              <strong>{money(additionalItemsCharge)}</strong>
+            </div>
 
-                        const additionalItemsCharge = Number(
-                          item.additionalItemsCharge || 0
-                        );
+            <div className="flex justify-between gap-3 border-t border-[#eaddec] pt-3 font-bold">
+              <span className="text-[#493765]">Item Total</span>
+              <span className="text-[#493765]">
+                {money(itemAmount)}
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    })}
 
-                        const itemAmount =
-                          garmentAmount +
-                          liningCharge +
-                          additionalItemsCharge;
+    <div className="flex justify-between rounded-xl bg-[#f8f0fa] p-4 font-bold text-[#493765]">
+      <span>Grand Total</span>
+      <span>{money(invoiceGrandTotal)}</span>
+    </div>
+  </div>
 
-                        return (
-                          <tr
-                            key={item.id || index}
-                            className="border-t border-[#eaddec] bg-white"
-                          >
-                            <td className="p-3 sm:p-4">
-                              <p className="font-semibold text-[#493765]">
-                                {item.garmentType}
-                              </p>
+  {/* DESKTOP + A4 PDF TABLE */}
+  <div className="hidden sm:block rounded-xl border border-[#eaddec]">
+    <table className="w-full table-fixed border-collapse text-left text-xs">
+      <colgroup>
+        <col style={{ width: "29%" }} />
+        <col style={{ width: "8%" }} />
+        <col style={{ width: "13%" }} />
+        <col style={{ width: "15%" }} />
+        <col style={{ width: "17%" }} />
+        <col style={{ width: "18%" }} />
+      </colgroup>
 
-                              <p className="mt-1 text-xs text-gray-500">
-                                Tailoring / Stitching Service
-                              </p>
+      <thead>
+        <tr className="bg-[#493765] text-white">
+          <th className="break-words p-2 font-semibold">Description</th>
+          <th className="break-words p-2 text-center font-semibold">Qty</th>
+          <th className="break-words p-2 text-right font-semibold">Rate</th>
+          <th className="break-words p-2 text-right font-semibold">
+            Lining Charge
+          </th>
+          <th className="break-words p-2 text-right font-semibold">
+            Additional Items
+          </th>
+          <th className="break-words p-2 text-right font-semibold">
+            Item Total
+          </th>
+        </tr>
+      </thead>
 
-                              {item.specialNotes && (
-                                <p className="mt-1 whitespace-pre-wrap break-words text-xs text-gray-500">
-                                  Note: {item.specialNotes}
-                                </p>
-                              )}
-                            </td>
+      <tbody>
+        {invoiceItems.map((item, index) => {
+          const garmentAmount =
+            Number(item.quantity || 1) * Number(item.unitPrice || 0);
 
-                            <td className="p-3 text-center text-gray-700 sm:p-4">
-                              {item.quantity || 1}
-                            </td>
+          const liningCharge = Number(item.liningCharge || 0);
+          const additionalItemsCharge = Number(
+            item.additionalItemsCharge || 0
+          );
 
-                            <td className="whitespace-nowrap p-3 text-right text-gray-700 sm:p-4">
-                              {money(Number(item.unitPrice || 0))}
-                            </td>
+          const itemAmount =
+            garmentAmount + liningCharge + additionalItemsCharge;
 
-                            <td className="whitespace-nowrap p-3 text-right text-gray-700 sm:p-4">
-                              {money(liningCharge)}
-                            </td>
+          return (
+            <tr
+              key={item.id || index}
+              className="border-t border-[#eaddec] bg-white"
+            >
+              <td className="break-words p-2">
+                <p className="font-semibold text-[#493765]">
+                  {item.garmentType}
+                </p>
+                <p className="mt-1 text-[10px] text-gray-500">
+                  Tailoring / Stitching Service
+                </p>
+                {item.specialNotes && (
+                  <p className="mt-1 whitespace-pre-wrap break-words text-[10px] text-gray-500">
+                    Note: {item.specialNotes}
+                  </p>
+                )}
+              </td>
 
-                            <td className="whitespace-nowrap p-3 text-right text-gray-700 sm:p-4">
-                              {money(additionalItemsCharge)}
-                            </td>
+              <td className="break-words p-2 text-center">
+                {item.quantity || 1}
+              </td>
 
-                            <td className="whitespace-nowrap p-3 text-right font-semibold text-[#493765] sm:p-4">
-                              {money(itemAmount)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
+              <td className="break-words p-2 text-right">
+                {money(Number(item.unitPrice || 0))}
+              </td>
 
-                    <tfoot>
-                      <tr className="border-t-2 border-[#eaddec] bg-[#f8f0fa]">
-                        <td
-                          colSpan={5}
-                          className="p-3 text-right font-bold text-[#493765] sm:p-4"
-                        >
-                          Grand Total
-                        </td>
+              <td className="break-words p-2 text-right">
+                {money(liningCharge)}
+              </td>
 
-                        <td className="whitespace-nowrap p-3 text-right font-bold text-[#493765] sm:p-4">
-                          {money(invoiceGrandTotal)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </section>
+              <td className="break-words p-2 text-right">
+                {money(additionalItemsCharge)}
+              </td>
+
+              <td className="break-words p-2 text-right font-semibold text-[#493765]">
+                {money(itemAmount)}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+
+      <tfoot>
+        <tr className="border-t-2 border-[#eaddec] bg-[#f8f0fa]">
+          <td colSpan={5} className="p-3 text-right font-bold text-[#493765]">
+            Grand Total
+          </td>
+          <td className="break-words p-3 text-right font-bold text-[#493765]">
+            {money(invoiceGrandTotal)}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
 
               {/* PAYMENT SUMMARY */}
               <section className="payment-summary mt-7 flex justify-end sm:mt-9">

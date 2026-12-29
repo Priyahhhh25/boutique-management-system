@@ -829,7 +829,7 @@ const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
                   {item.garmentType}
                 </p>
                 <p className="mt-1 text-[10px] text-gray-500">
-                  Tailoring / Stitching Service
+                        Fashion Designing & Stitching
                 </p>
                 {item.specialNotes && (
                   <p className="mt-1 whitespace-pre-wrap break-words text-[10px] text-gray-500">

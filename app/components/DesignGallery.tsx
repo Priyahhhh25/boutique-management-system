@@ -2,9 +2,11 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { supabase } from "@/lib/supabase";
 
 type Client = {
   id: number;
+  dbId?: string;
   clientCode?: string;
   name: string;
   phone: string;
@@ -14,6 +16,8 @@ type Client = {
 
 type BoutiqueOrder = {
   id: number;
+  dbId?: string;
+  orderItemDbId?: string;
   orderCode?: string;
   clientId: number;
   orderDate: string;
@@ -34,15 +38,19 @@ type PhotoRecord = {
   id: string;
   clientId: number;
   orderId: number;
+  dbOrderId?: string;
   type: "Reference" | "Final";
   name: string;
-  dataUrl: string;
+  dataUrl?: string;
+  imageUrl?: string;
+  storagePath?: string;
   note: string;
   createdAt: string;
 };
 
 const DB_NAME = "krisha-design-gallery";
 const STORE_NAME = "photos";
+const BUCKET_NAME = "boutique-design-photos";
 
 function openPhotoDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -85,7 +93,6 @@ async function savePhoto(photo: PhotoRecord): Promise<void> {
 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");
-
     transaction.objectStore(STORE_NAME).put(photo);
 
     transaction.oncomplete = () => {
@@ -105,7 +112,6 @@ async function removePhoto(id: string): Promise<void> {
 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");
-
     transaction.objectStore(STORE_NAME).delete(id);
 
     transaction.oncomplete = () => {
@@ -120,27 +126,6 @@ async function removePhoto(id: string): Promise<void> {
   });
 }
 
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-
-    reader.readAsDataURL(file);
-  });
-}
-function formatDate(value: string) {
-  if (!value) return "-";
-
-  const parts = value.slice(0, 10).split("-");
-
-  if (parts.length !== 3) return value;
-
-  const [year, month, day] = parts;
-
-  return `${day}/${month}/${year}`;
-}
 export async function deletePhotosForClient(clientId: number): Promise<void> {
   const db = await openPhotoDB();
 
@@ -179,6 +164,19 @@ export async function deletePhotosForClient(clientId: number): Promise<void> {
     };
   });
 }
+
+function formatDate(value: string) {
+  if (!value) return "-";
+
+  const parts = value.slice(0, 10).split("-");
+
+  if (parts.length !== 3) return value;
+
+  const [year, month, day] = parts;
+
+  return `${day}/${month}/${year}`;
+}
+
 export default function DesignGallery({
   clients,
   orders,
@@ -191,13 +189,6 @@ export default function DesignGallery({
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-
-  useEffect(() => {
-    getAllPhotos()
-      .then(setPhotos)
-      .catch(() => alert("Unable to load saved photos."))
-      .finally(() => setLoading(false));
-  }, []);
 
   useEffect(() => {
     if (!selectedClientId && clients.length > 0) {
@@ -231,9 +222,107 @@ export default function DesignGallery({
   const selectedOrder = clientOrders.find(
     (order) => String(order.id) === selectedOrderId
   );
-const selectedClient = clients.find(
-  (client) => String(client.id) === selectedClientId
-);
+
+  const selectedClient = clients.find(
+    (client) => String(client.id) === selectedClientId
+  );
+
+  // Load photos for the selected order from Supabase.
+  // Also retain older IndexedDB photos so existing uploads are not lost.
+  useEffect(() => {
+    let active = true;
+
+    async function loadPhotos() {
+      if (!selectedOrder || !selectedOrder.dbId) {
+        setPhotos([]);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+        if (!user) throw new Error("Please login again.");
+
+        const { data, error } = await supabase
+          .from("design_photos")
+          .select("*")
+          .eq("user_id", user.id)
+          .eq("order_id", selectedOrder.dbId)
+          .order("uploaded_at", { ascending: false });
+
+        if (error) throw error;
+
+        const supabasePhotos: PhotoRecord[] = (data || []).map((photo) => {
+          const { data: publicData } = supabase.storage
+            .from(BUCKET_NAME)
+            .getPublicUrl(photo.storage_path);
+
+          return {
+            id: photo.id,
+            clientId: Number(selectedClientId),
+            orderId: selectedOrder.id,
+            dbOrderId: selectedOrder.dbId,
+            type: photo.photo_type as "Reference" | "Final",
+            name: photo.file_name,
+            imageUrl: publicData.publicUrl,
+            storagePath: photo.storage_path,
+            note: photo.note || "",
+            createdAt: photo.uploaded_at,
+          };
+        });
+
+        const legacyPhotos = await getAllPhotos();
+
+        const oldOrderPhotos = legacyPhotos.filter(
+          (photo) =>
+            String(photo.clientId) === selectedClientId &&
+            String(photo.orderId) === selectedOrderId
+        );
+
+        if (active) {
+          setPhotos([...supabasePhotos, ...oldOrderPhotos]);
+        }
+      } catch (error: any) {
+        console.error("Design Gallery loading failed:", error);
+
+        if (active) {
+          try {
+            const legacyPhotos = await getAllPhotos();
+
+            setPhotos(
+              legacyPhotos.filter(
+                (photo) =>
+                  String(photo.clientId) === selectedClientId &&
+                  String(photo.orderId) === selectedOrderId
+              )
+            );
+          } catch {
+            setPhotos([]);
+          }
+
+          alert(
+            error?.message || "Unable to load saved photos."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadPhotos();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedOrder?.dbId, selectedOrderId, selectedClientId]);
+
   const orderPhotos = photos.filter(
     (photo) =>
       String(photo.clientId) === selectedClientId &&
@@ -254,8 +343,16 @@ const selectedClient = clients.find(
   ) {
     const files = Array.from(event.target.files || []);
 
-    if (!selectedClientId || !selectedOrderId) {
+    if (!selectedClientId || !selectedOrderId || !selectedOrder) {
       alert("Please select a client and order first.");
+      event.target.value = "";
+      return;
+    }
+
+    if (!selectedOrder.dbId) {
+      alert(
+        "This order's Supabase database ID is missing. Please reload the page and select the order again."
+      );
       event.target.value = "";
       return;
     }
@@ -276,28 +373,92 @@ const selectedClient = clients.find(
 
     setUploading(true);
 
-    try {
-      const newPhotos = await Promise.all(
-        files.map(async (file) => ({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          clientId: Number(selectedClientId),
-          orderId: Number(selectedOrderId),
-          type,
-          name: file.name,
-          dataUrl: await fileToDataUrl(file),
-          note: "",
-          createdAt: new Date().toISOString(),
-        }))
-      );
+    const uploadedPaths: string[] = [];
 
-      for (const photo of newPhotos) {
-        await savePhoto(photo);
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError) throw authError;
+      if (!user) throw new Error("Please login again.");
+
+      const newPhotos: PhotoRecord[] = [];
+
+      for (const file of files) {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+
+        const filePath =
+          `${user.id}/${selectedOrder.dbId}/${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2)}-${safeName}`;
+
+        // Upload actual image to Supabase Storage.
+        const { error: uploadError } = await supabase.storage
+          .from(BUCKET_NAME)
+          .upload(filePath, file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: file.type,
+          });
+
+        if (uploadError) throw uploadError;
+
+        uploadedPaths.push(filePath);
+
+        // Save image details in the design_photos table.
+        const { data: savedPhoto, error: insertError } = await supabase
+          .from("design_photos")
+          .insert({
+            user_id: user.id,
+            order_id: selectedOrder.dbId,
+            order_item_id: selectedOrder.orderItemDbId || null,
+            photo_type: type,
+            file_name: file.name,
+            storage_path: filePath,
+            note: "",
+          })
+          .select()
+          .single();
+
+        if (insertError) throw insertError;
+
+        const { data: publicData } = supabase.storage
+          .from(BUCKET_NAME)
+          .getPublicUrl(filePath);
+
+        newPhotos.push({
+          id: savedPhoto.id,
+          clientId: Number(selectedClientId),
+          orderId: selectedOrder.id,
+          dbOrderId: selectedOrder.dbId,
+          type,
+          name: savedPhoto.file_name,
+          imageUrl: publicData.publicUrl,
+          storagePath: savedPhoto.storage_path,
+          note: savedPhoto.note || "",
+          createdAt: savedPhoto.uploaded_at,
+        });
       }
 
-      setPhotos((current) => [...current, ...newPhotos]);
+      setPhotos((current) => [...newPhotos, ...current]);
+
       alert(`${newPhotos.length} photo(s) uploaded successfully.`);
-    } catch {
-      alert("Photo upload failed. Please try again.");
+    } catch (error: any) {
+      console.error("Photo upload failed:", error);
+
+      // Remove uploaded files if saving their database records failed.
+      if (uploadedPaths.length > 0) {
+        await supabase.storage
+          .from(BUCKET_NAME)
+          .remove(uploadedPaths);
+      }
+
+      alert(
+        error?.message ||
+          "Photo upload failed. Please check Storage and database permissions."
+      );
     } finally {
       setUploading(false);
       event.target.value = "";
@@ -308,31 +469,80 @@ const selectedClient = clients.find(
     const photo = photos.find((item) => item.id === id);
     if (!photo) return;
 
-    const updatedPhoto = { ...photo, note };
-
     try {
-      await savePhoto(updatedPhoto);
+      if (photo.storagePath) {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+        if (!user) throw new Error("Please login again.");
+
+        const { error } = await supabase
+          .from("design_photos")
+          .update({ note })
+          .eq("id", id)
+          .eq("user_id", user.id);
+
+        if (error) throw error;
+      } else {
+        // Keep support for older IndexedDB photos.
+        await savePhoto({ ...photo, note });
+      }
 
       setPhotos((current) =>
         current.map((item) =>
-          item.id === id ? updatedPhoto : item
+          item.id === id ? { ...item, note } : item
         )
       );
-    } catch {
-      alert("Unable to save photo notes.");
+    } catch (error: any) {
+      console.error("Photo note update failed:", error);
+      alert(error?.message || "Unable to save photo notes.");
     }
   }
 
   async function deletePhoto(id: string) {
     if (!window.confirm("Delete this photo permanently?")) return;
 
+    const photo = photos.find((item) => item.id === id);
+    if (!photo) return;
+
     try {
-      await removePhoto(id);
+      if (photo.storagePath) {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+        if (!user) throw new Error("Please login again.");
+
+        const { error: deleteError } = await supabase
+          .from("design_photos")
+          .delete()
+          .eq("id", id)
+          .eq("user_id", user.id);
+
+        if (deleteError) throw deleteError;
+
+        const { error: storageError } = await supabase.storage
+          .from(BUCKET_NAME)
+          .remove([photo.storagePath]);
+
+        if (storageError) {
+          console.error("Storage file deletion failed:", storageError);
+        }
+      } else {
+        await removePhoto(id);
+      }
+
       setPhotos((current) =>
-        current.filter((photo) => photo.id !== id)
+        current.filter((item) => item.id !== id)
       );
-    } catch {
-      alert("Unable to delete photo.");
+    } catch (error: any) {
+      console.error("Photo deletion failed:", error);
+      alert(error?.message || "Unable to delete photo.");
     }
   }
 
@@ -343,7 +553,7 @@ const selectedClient = clients.find(
         className="min-w-0 overflow-hidden rounded-xl border border-purple-100 bg-white shadow-sm"
       >
         <img
-          src={photo.dataUrl}
+          src={photo.imageUrl || photo.dataUrl || ""}
           alt={photo.name}
           className="h-44 w-full bg-purple-50 object-cover sm:h-52"
         />
@@ -383,7 +593,6 @@ const selectedClient = clients.find(
 
   return (
     <section className="w-full min-w-0 space-y-5 sm:space-y-6">
-      {/* HEADER AND SELECTION */}
       <div className="min-w-0 rounded-2xl border border-[#EDE3EF] bg-white p-4 shadow-sm sm:p-6">
         <h2 className="text-xl font-bold text-purple-950 sm:text-2xl">
           Design Gallery
@@ -410,7 +619,7 @@ const selectedClient = clients.find(
 
               {clients.map((client) => (
                 <option key={client.id} value={client.id}>
-                {client.name} — ID: {client.clientCode || client.id}
+                  {client.name} — ID: {client.clientCode || client.id}
                 </option>
               ))}
             </select>
@@ -433,7 +642,7 @@ const selectedClient = clients.find(
 
               {clientOrders.map((order) => (
                 <option key={order.id} value={order.id}>
-              Order #{order.orderCode || order.id} — {order.garmentType} — {formatDate(order.orderDate)}
+                  Order #{order.orderCode || order.id} — {order.garmentType} — {formatDate(order.orderDate)}
                 </option>
               ))}
             </select>
@@ -441,20 +650,20 @@ const selectedClient = clients.find(
         </div>
 
         {selectedOrder && (
-  <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl bg-purple-50 p-4 text-sm sm:grid-cols-2">
-  <p>
-    <strong>Client ID:</strong> {selectedClient?.clientCode || "-"}
-  </p>
-  <p>
-    <strong>Order ID:</strong> {selectedOrder.orderCode || "-"}
-  </p>
-  <p>
-    <strong>Garment:</strong> {selectedOrder.garmentType}
-  </p>
-  <p>
-<strong>Order Date:</strong> {formatDate(selectedOrder.orderDate)}
-  </p>
-</div>
+          <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl bg-purple-50 p-4 text-sm sm:grid-cols-2">
+            <p>
+              <strong>Client ID:</strong> {selectedClient?.clientCode || "-"}
+            </p>
+            <p>
+              <strong>Order ID:</strong> {selectedOrder.orderCode || "-"}
+            </p>
+            <p>
+              <strong>Garment:</strong> {selectedOrder.garmentType}
+            </p>
+            <p>
+              <strong>Order Date:</strong> {formatDate(selectedOrder.orderDate)}
+            </p>
+          </div>
         )}
       </div>
 
@@ -472,7 +681,6 @@ const selectedClient = clients.find(
 
       {selectedOrder && (
         <>
-          {/* UPLOAD SECTIONS */}
           <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2 xl:gap-6">
             <div className="min-w-0 rounded-2xl border border-purple-100 bg-white p-4 shadow-sm sm:p-5">
               <h3 className="text-lg font-bold text-purple-900">
@@ -493,9 +701,7 @@ const selectedClient = clients.find(
                   accept="image/*"
                   multiple
                   disabled={uploading}
-                  onChange={(event) =>
-                    handleUpload(event, "Reference")
-                  }
+                  onChange={(event) => handleUpload(event, "Reference")}
                   className="hidden"
                 />
               </label>
@@ -524,9 +730,7 @@ const selectedClient = clients.find(
                   accept="image/*"
                   multiple
                   disabled={uploading}
-                  onChange={(event) =>
-                    handleUpload(event, "Final")
-                  }
+                  onChange={(event) => handleUpload(event, "Final")}
                   className="hidden"
                 />
               </label>
@@ -537,7 +741,6 @@ const selectedClient = clients.find(
             </div>
           </div>
 
-          {/* REFERENCE VS FINAL */}
           <div className="min-w-0 rounded-2xl border border-purple-100 bg-white p-4 shadow-sm sm:p-5">
             <h3 className="text-lg font-bold text-purple-950 sm:text-xl">
               Reference vs Final Comparison
@@ -548,7 +751,6 @@ const selectedClient = clients.find(
             </p>
 
             <div className="mt-5 grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
-              {/* REFERENCE PHOTOS */}
               <div className="min-w-0">
                 <h4 className="mb-3 font-semibold text-purple-800">
                   Reference Photos ({referencePhotos.length})
@@ -565,7 +767,6 @@ const selectedClient = clients.find(
                 )}
               </div>
 
-              {/* FINAL PHOTOS */}
               <div className="min-w-0">
                 <h4 className="mb-3 font-semibold text-pink-800">
                   Final Photos ({finalPhotos.length})

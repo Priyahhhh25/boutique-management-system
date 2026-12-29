@@ -32,7 +32,17 @@ type Props = {
   orders: BoutiqueOrder[];
   onNavigate: (page: string) => void;
 };
+function formatDate(value: string) {
+  if (!value) return "-";
 
+  const parts = value.slice(0, 10).split("-");
+
+  if (parts.length !== 3) return value;
+
+  const [year, month, day] = parts;
+
+  return `${day}/${month}/${year}`;
+}
 export default function DashboardOverview({
   clients,
   orders,
@@ -213,7 +223,7 @@ export default function DashboardOverview({
                 </div>
 
                 <p className="text-sm font-semibold text-[#704080]">
-                  Delivery: {order.deliveryDate}
+                  Delivery: {formatDate(order.deliveryDate)}
                 </p>
               </div>
             ))}
@@ -302,7 +312,7 @@ export default function DashboardOverview({
 
                 <p>
                   <span className="text-[#927E9D]">Order Date: </span>
-                  {order.orderDate}
+                {formatDate(order.orderDate)}
                 </p>
 
                 <p className="font-semibold text-[#704080]">
@@ -349,8 +359,7 @@ export default function DashboardOverview({
                   </td>
 
                   <td className="px-3 py-4">{order.garmentType}</td>
-                  <td className="px-3 py-4">{order.orderDate}</td>
-
+                  <td className="px-3 py-4">{formatDate(order.orderDate)}</td>
                   <td className="px-3 py-4 font-semibold">
                     ₹{Number(order.totalAmount || 0).toLocaleString("en-IN")}
                   </td>

@@ -288,7 +288,16 @@ const garmentFields: Record<string, MeasurementField[]> = {
     { label: "Fall" },
   ],
 };
+function displayDate(dateValue?: string) {
+  if (!dateValue) return "Not set";
 
+  const datePart = String(dateValue).slice(0, 10);
+  const [year, month, day] = datePart.split("-");
+
+  if (!year || !month || !day) return datePart;
+
+  return `${day}/${month}/${year}`;
+}
 export default function Home() {
   const [activePage, setActivePage] = useState<string>(() => {
   if (typeof window !== "undefined") {
@@ -1270,18 +1279,29 @@ async function saveEditedOrder() {
     return;
   }
 
-  const total = formItems.reduce(
-    (sum, item) =>
-      sum + Number(item.quantity) * Number(item.unitPrice),
-    0
-  );
+const total = formItems.reduce(
+  (sum, item) =>
+    sum +
+    Number(item.quantity || 1) * Number(item.unitPrice || 0) +
+    Number(item.liningCharge || 0) +
+    Number(item.additionalItemsCharge || 0),
+  0
+);
 
-  const advance = Number(orderForm.advanceAmount || 0);
+const advance =
+  orderForm.advanceAmount.trim() === ""
+    ? 0
+    : Number(orderForm.advanceAmount);
 
-  if (!Number.isFinite(advance) || advance < 0 || advance > total) {
-    alert("Please enter a valid advance amount.");
-    return;
-  }
+if (
+  !Number.isFinite(advance) ||
+  advance < 0 ||
+  advance > total
+) {
+  alert("Please enter a valid advance amount.");
+  return;
+}
+
 
   try {
     const {
@@ -2272,8 +2292,12 @@ const total = updatedItems.reduce(
             <p><strong>Amount:</strong> ₹{order.totalAmount}</p>
             <p><strong>Advance:</strong> ₹{order.advanceAmount}</p>
             <p><strong>Balance:</strong> ₹{order.balanceAmount}</p>
-            <p><strong>Delivery:</strong> {order.deliveryDate || "Not set"}</p>
-            <p><strong>Trial:</strong> {order.trialDate || "Not set"}</p>
+           <p>
+  <strong>Delivery:</strong> {displayDate(order.deliveryDate)}
+</p>
+<p>
+  <strong>Trial:</strong> {displayDate(order.trialDate)}
+</p>
             <p><strong>Status:</strong> {order.status}</p>
 
             <div className="mt-4 space-y-3">

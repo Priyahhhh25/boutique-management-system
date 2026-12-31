@@ -228,7 +228,7 @@ const sparkle = safeEmoji("E29CA8");
 
   return `Krisha Designer Boutique
 
-${check} Your order has been received!
+${check} Your order has been received! ${selectedClient?.name || "Client"} ❤️
 
 Order Details:
 
